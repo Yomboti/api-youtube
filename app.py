@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""
+API propia de YouTube para el reproductor avanzado.
+Sin dependencias: solo biblioteca estándar de Python 3.
+
+Qué hace:
+  /search?q=...&filter=videos|playlists|channels&nextpage=...
+      Busca en YouTube (parsea la página de resultados) y devuelve
+      JSON con items {id,title,uploader,thumbnail,duration,views,uploaded}
+      y nextpage para paginar. Si YouTube bloquea, cae a instancias
+      públicas de Piped.
+  /captions?video=ID&lang=en
+      Lista las pistas de subtítulos disponibles (idioma, nombre, auto).
+  /captions?video=ID&lang=en&track=auto
+      Descarga una pista y la devuelve como JSON [{start,end,text}]
+      (acepta fmt=json3, webvtt y srv3).
+  /translate?text=...&from=en&to=es   (o POST con JSON {"texts":[...],"from":"en","to":"es"})
+      Traduce con MyMemory (gratis, sin clave). Acepta un texto:
+      devuelve {"translation": "..."}; con lista devuelve {"translations":[...]}.
+  /health
+      Estado simple.
+
+Uso:
+  pip3 no hace falta instalar nada.
+  python3 app.py            # escucha en 0.0.0.0:8000
+  PORT=9000 python3 app.py  # puerto a elección
+
+En Termux (Android):
+  pkg install python
+  python3 app.py
+  Luego apunta la página a http://TU-IP:8000 (misma red WiFi)
+  o expónlo con un túnel (ngrok/cloudflared) para usarlo desde fuera.
+
+En Render/Railway (gratis, 24/7):
+  Sube esta carpeta, comando de arranque: python3 app.py
+  Render pone PORT en el entorno; la app ya lo respeta.
+"""
+import os, sys, json, re, html, time, urllib.parse, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "8000"))
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+
+PIPED_INSTANCES = [
+    "https://api.piped.private.coffee",
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.reallyaweso.me",
+    "https://pipedapi.drg.li",
+]
+CACHE = {}  # (url) -> (expiry, payload_bytes)
+
+def http_get(url, timeout=20, accept="application/json"):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept": accept, "Accept-Language": "es,en;q=0.9",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+def http_get_text(url, timeout=20):
+    return http_get(url, timeout=timeout, accept="text/html,*/*").decode("utf-8", "ignore")
+
+def yt_search_fallback_query(q):
+    return urllib.parse.quote(q.replace(" ", "+"))
+
+# ---------------- Búsqueda ----------------
+def search_via_piped(q, filt, nextpage):
+    filt = filt or "videos"
+    last_err = None
+    for base in PIPED_INSTANCES:
+        path = (f"{base}/search?q={urllib.parse.quote(q)}"
+                f"&filter={urllib.parse.quote(filt)}")
+        if nextpage:
+            path += f"&nextpage={urllib.parse.quote(nextpage)}"
+        try:
+            data = json.loads(http_get(path))
+        except Exception as e:
+            last_err = e
+            continue
+        items = []
+        for it in data.get("items", []):
+            if it.get("type") != "stream":
+                continue
+            m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", it.get("url", ""))
+            vid = m.group(1) if m else (it.get("videoId") or "")
+            if not vid:
+                continue
+            items.append({
+                "id": vid,
+                "title": it.get("title", vid),
+                "uploader": it.get("uploaderName", ""),
+                "thumbnail": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                "duration": it.get("duration", 0),
+                "views": it.get("views", 0),
+                "uploaded": it.get("uploadedDate", ""),
+            })
+        return {"items": items, "nextpage": data.get("nextpage"), "source": base}
+    raise RuntimeError(f"Piped no responde: {last_err}")
+
+def search_via_youtube(q, filt, nextpage):
+    # YouTube no pagina por API aquí: nextpage se ignora y se devuelve la primera tanda.
+    sp = {
+        "videos": "EgIQAQ%3D%3D",
+        "playlists": "EgIQAQ%253D%253D",
+        "channels": "EgIQAQ%25253D%25253D",
+    }.get(filt or "videos", "EgIQAQ%3D%3D")
+    url = f"https://www.youtube.com/results?search_query={yt_search_fallback_query(q)}&sp={sp}"
+    raw = http_get_text(url)
+    m = re.search(r"var ytInitialData\s*=\s*(\{.*?\});\s*</script>", raw, re.S)
+    if not m:
+        m = re.search(r"ytInitialData.*?(\{\"responseContext\".*?\});", raw, re.S)
+    if not m:
+        raise RuntimeError("YouTube no devolvió datos de búsqueda")
+    data = json.loads(m.group(1))
+    items = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "videoRenderer" in node:
+                vr = node["videoRenderer"]
+                vid = vr.get("videoId")
+                if vid:
+                    title = "".join(r.get("text", "") for r in vr.get("title", {}).get("runs", []))
+                    up = "".join(r.get("text", "") for r in vr.get("ownerText", {}).get("runs", []))
+                    meta = " · ".join(x.get("simpleText", "") for x in vr.get("lengthText", {}).get("simpleText", "")
+                                       and [vr.get("lengthText", {})] or [])
+                    dur = 0
+                    lt = vr.get("lengthText", {}).get("simpleText", "")
+                    if lt:
+                        parts = [int(p) for p in lt.split(":") if p.isdigit()]
+                        for p in parts:
+                            dur = dur * 60 + p
+                    items.append({
+                        "id": vid,
+                        "title": title or vid,
+                        "uploader": up,
+                        "thumbnail": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                        "duration": dur,
+                        "views": 0,
+                        "uploaded": "",
+                    })
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data.get("contents", {}))
+    # dedup conservando orden
+    seen, out = set(), []
+    for it in items:
+        if it["id"] in seen:
+            continue
+        seen.add(it["id"]); out.append(it)
+    return {"items": out, "nextpage": None, "source": "youtube"}
+
+def do_search(q, filt, nextpage):
+    if filt in ("playlists", "channels"):
+        return search_via_piped(q, filt, nextpage)
+    try:
+        return search_via_youtube(q, filt, nextpage)
+    except Exception:
+        return search_via_piped(q, filt, nextpage)
+
+# ---------------- Subtítulos ----------------
+def caption_list(video):
+    raw = http_get_text(f"https://www.youtube.com/api/timedtext?v={video}&type=list")
+    tracks = []
+    for m in re.finditer(r'<track[^>]*>', raw):
+        tag = m.group(0)
+        def attr(name):
+            mm = re.search(rf'{name}="([^"]*)"', tag)
+            return html.unescape(mm.group(1)) if mm else ""
+        tracks.append({
+            "lang": attr("lang_code"),
+            "name": attr("name"),
+            "kind": attr("kind"),
+        })
+    return {"video": video, "tracks": tracks}
+
+def caption_track(video, lang="en", fmt="json3"):
+    trials = [
+        f"https://www.youtube.com/api/timedtext?v={video}&type=track&lang={lang}&fmt={fmt}",
+        f"https://www.youtube.com/api/timedtext?v={video}&type=track&lang={lang}",
+        f"https://www.youtube.com/api/timedtext?v={video}&type=track&lang={lang}&fmt=srv3",
+    ]
+    out = []
+    for url in trials:
+        try:
+            if fmt == "json3":
+                data = json.loads(http_get(url))
+                for ev in data.get("events", []):
+                    segs = ev.get("segs") or []
+                    txt = "".join(s.get("utf8", "") for s in segs)
+                    txt = re.sub(r"\s+", " ", txt).strip()
+                    if not txt or txt == "�":
+                        continue
+                    st = (ev.get("tStartMs") or 0) / 1000.0
+                    du = (ev.get("dDurationMs") or 0) / 1000.0
+                    out.append({"start": st, "end": st + (du or 2), "text": txt})
+                if out:
+                    return out
+            else:
+                raw = http_get_text(url)
+                out = parse_caption_text(raw)
+                if out:
+                    return out
+        except Exception:
+            continue
+    return out
+
+def parse_caption_text(raw):
+    out = []
+    # srv3 / timetext XML
+    for m in re.finditer(r'<p t="(\d+)" d="(\d+)">(.*?)</p>', raw, re.S):
+        st = int(m.group(1)) / 1000.0
+        du = int(m.group(2)) / 1000.0
+        txt = re.sub(r"<[^>]+>", "", m.group(3))
+        txt = html.unescape(re.sub(r"\s+", " ", txt)).strip()
+        if txt:
+            out.append({"start": st, "end": st + (du or 2), "text": txt})
+    if out:
+        return out
+    # webvtt
+    blocks = re.split(r"\n\n+", raw)
+    for b in blocks:
+        mm = re.search(r"(\d+):(\d+):(\d+)\.(\d+)\s+-->\s+(\d+):(\d+):(\d+)\.(\d+)", b)
+        if mm:
+            g = [int(x) for x in mm.groups()]
+            st = g[0]*3600 + g[1]*60 + g[2] + g[3]/1000.0
+            en = g[4]*3600 + g[5]*60 + g[6] + g[7]/1000.0
+            txt = re.sub(r"<[^>]+>", "", b.split("-->")[-1])
+            txt = html.unescape(re.sub(r"\s+", " ", txt)).strip()
+            if txt:
+                out.append({"start": st, "end": en, "text": txt})
+    return out
+
+# ---------------- Traducción (MyMemory, sin clave) ----------------
+def translate_one(text, source, target):
+    if not text:
+        return ""
+    if source == target:
+        return text
+    url = ("https://api.mymemory.translated.net/get?q="
+           + urllib.parse.quote(text)
+           + "&langpair=" + urllib.parse.quote(f"{source}|{target}"))
+    data = json.loads(http_get(url, timeout=15))
+    out = (data.get("responseData") or {}).get("translatedText", "") or ""
+    if re.search(r"QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|quota", out or "", re.I):
+        return text
+    return out or text
+
+# ---------------- HTTP ----------------
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        sys.stderr.write("[api] " + (fmt % args) + "\n")
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(u.query)
+        def one(k, d=""):
+            v = qs.get(k)
+            return v[0] if v else d
+        try:
+            if u.path == "/health":
+                return self._json({"ok": True, "service": "api-youtube", "time": int(time.time())})
+            if u.path == "/search":
+                q = one("q").strip()
+                if not q:
+                    return self._json({"error": "falta q"}, 400)
+                return self._json(do_search(q, one("filter", "videos"), one("nextpage")))
+            if u.path == "/captions":
+                video = one("video")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
+                    return self._json({"error": "video inválido"}, 400)
+                track = one("track")
+                if track:
+                    lines = caption_track(video, one("lang", "en"), one("fmt", "json3"))
+                    return self._json({"video": video, "lang": one("lang", "en"), "lines": lines})
+                return self._json(caption_list(video))
+            if u.path == "/translate":
+                text = one("text")
+                if not text:
+                    return self._json({"error": "falta text"}, 400)
+                tr = translate_one(text, one("from", "en"), one("to", "es"))
+                return self._json({"translation": tr, "from": one("from", "en"), "to": one("to", "es")})
+            if u.path == "/":
+                return self._json({
+                    "service": "api-youtube",
+                    "endpoints": ["/health", "/search?q=&filter=videos", "/captions?video=ID",
+                                  "/captions?video=ID&lang=en&track=auto",
+                                  "/translate?text=&from=en&to=es"]
+                })
+            return self._json({"error": "no encontrado"}, 404)
+        except Exception as e:
+            return self._json({"error": str(e)}, 502)
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8", "ignore") or "{}")
+        except Exception:
+            body = {}
+        if u.path == "/translate":
+            texts = body.get("texts") or ([body["text"]] if body.get("text") else [])
+            source, target = body.get("from", "en"), body.get("to", "es")
+            try:
+                trs = [translate_one(t, source, target) for t in texts]
+            except Exception as e:
+                return self._json({"error": str(e)}, 502)
+            if body.get("texts"):
+                return self._json({"translations": trs, "from": source, "to": target})
+            return self._json({"translation": trs[0] if trs else "", "from": source, "to": target})
+        return self._json({"error": "no encontrado"}, 404)
+
+if __name__ == "__main__":
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"API propia escuchando en http://{HOST}:{PORT}  (Ctrl+C para parar)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nParada.")
