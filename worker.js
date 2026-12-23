@@ -62,8 +62,9 @@ function normalizePipedItem(it) {
 
 async function pipedSearch(q, filter, nextpage) {
   let lastErr = null;
+  const pipedFilter = filter === 'music' ? 'music_songs' : (filter || 'videos');
   for (const base of PIPED) {
-    const url = `${base}/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(filter || 'videos')}` +
+    const url = `${base}/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(pipedFilter)}` +
       (nextpage ? `&nextpage=${encodeURIComponent(nextpage)}` : '');
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } });
