@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba de audio Piped</title>
+<style>body{font:16px system-ui;background:#10151d;color:#e8edf5;max-width:720px;margin:24px auto;padding:0 16px}button{padding:12px 18px;border:0;border-radius:9px;background:#3b82f6;color:white;font-weight:600}pre{white-space:pre-wrap;background:#1b2430;padding:14px;border-radius:9px;min-height:150px}audio{width:100%;margin-top:14px}small{color:#aab6c5}</style></head>
+<body><h2>Prueba de acceso al audio</h2>
+<p>Comprueba si nuestra web puede obtener un flujo de audio del vídeo de prueba y leer un pequeño fragmento. No descarga el vídeo completo ni guarda ni envía audio.</p>
+<p><b>Vídeo:</b> Renegade (DYj_h8CP5mw)</p>
+<button id="run">Probar acceso al audio</button>
+<pre id="log">Pulsa el botón para comenzar.</pre>
+<audio id="player" controls></audio>
+<script>
+const VIDEO='DYj_h8CP5mw';
+const INSTANCES=['https://api.piped.private.coffee','https://pipedapi.ducks.party','https://pipedapi.kavin.rocks','https://pipedapi.reallyaweso.me','https://pipedapi.drg.li'];
+const logEl=document.getElementById('log'), player=document.getElementById('player');
+function log(s){logEl.textContent+=s+'\\n';}
+document.getElementById('run').onclick=async()=>{
+ document.getElementById('run').disabled=true; logEl.textContent='Iniciando…\\n'; player.removeAttribute('src'); player.load();
+ let selected=null;
+ for(const base of INSTANCES){
+  try{
+   log('Consultando '+new URL(base).host+' …');
+   const r=await fetch(base+'/streams/'+VIDEO,{headers:{Accept:'application/json'}});
+   if(!r.ok){log('  API HTTP '+r.status);continue;}
+   const data=await r.json(), streams=data.audioStreams||[];
+   log('  API OK; pistas de audio: '+streams.length);
+   if(streams.length){selected={base,stream:streams.slice().sort((a,b)=>(b.bitrate||0)-(a.bitrate||0))[0]};break;}
+  }catch(e){log('  No accesible desde navegador: '+e.message);}
+ }
+ if(!selected){log('RESULTADO: no se pudo obtener la lista de audio desde este navegador.');document.getElementById('run').disabled=false;return;}
+ const s=selected.stream;
+ log('Instancia: '+new URL(selected.base).host);
+ log('Formato: '+(s.mimeType||s.format||'desconocido')+' | códec: '+(s.codec||'desconocido')+' | calidad: '+(s.quality||'desconocida'));
+ log('Host del audio: '+(new URL(s.url)).host);
+ player.src=s.url; player.load();
+ try{
+  const r=await fetch(s.url,{headers:{Range:'bytes=0-65535'}});
+  log('Lectura por fragmento: HTTP '+r.status+' | tipo '+(r.headers.get('content-type')||'?'));
+  const buf=await r.arrayBuffer(); log('Bytes recibidos: '+buf.byteLength);
+  log(buf.byteLength>0?'RESULTADO: el navegador puede leer audio por fragmentos.':'RESULTADO: respuesta vacía.');
+ }catch(e){log('Lectura por fragmento bloqueada (CORS/red): '+e.message);log('Aun así, se puede probar la reproducción con el reproductor inferior.');}
+ log('Pulsa Play abajo para comprobar que el flujo se reproduce.');
+ document.getElementById('run').disabled=false;
+};
+</script></body></html>
