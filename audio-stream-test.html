@@ -23,12 +23,18 @@ document.getElementById('run').onclick=async()=>{
  for(const base of INSTANCES){
   try{
    log('Consultando '+new URL(base).host+' …');
-   const r=await fetch(base+'/streams/'+VIDEO,{headers:{Accept:'application/json'}});
-   if(!r.ok){log('  API HTTP '+r.status);continue;}
-   const data=await r.json(), streams=data.audioStreams||[];
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),10000);
+   let r;
+   try{r=await fetch(base+'/streams/'+VIDEO,{headers:{Accept:'application/json'},signal:controller.signal});}
+   catch(e){clearTimeout(timeout);throw e;}
+   if(!r.ok){clearTimeout(timeout);log('  API HTTP '+r.status);continue;}
+   let data;
+   try{data=await r.json();}finally{clearTimeout(timeout);}
+   const streams=data.audioStreams||[];
    log('  API OK; pistas de audio: '+streams.length);
    if(streams.length){selected={base,stream:streams.slice().sort((a,b)=>(b.bitrate||0)-(a.bitrate||0))[0]};break;}
-  }catch(e){log('  No accesible desde navegador: '+e.message);}
+  }catch(e){log(e.name==='AbortError'?'  Tiempo agotado (10 s); se continúa con el siguiente servidor.':'  No accesible desde navegador: '+e.message);}
  }
  if(!selected){log('RESULTADO: ninguna instancia probada entregó la lista de audio al navegador.');document.getElementById('run').disabled=false;return;}
  const s=selected.stream;
