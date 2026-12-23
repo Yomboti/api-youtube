@@ -227,6 +227,41 @@ def caption_track(video, lang="en", fmt="json3"):
 
 def parse_caption_text(raw):
     out = []
+    if (raw or "").lstrip().startswith("{"):
+        try:
+            data = json.loads(raw)
+            for ev in data.get("events", []):
+                txt = "".join(x.get("utf8", "") for x in ev.get("segs", []))
+                txt = re.sub(r"\s+", " ", txt).strip()
+                if txt and txt != "�":
+                    st = (ev.get("tStartMs") or 0) / 1000.0
+                    du = (ev.get("dDurationMs") or 0) / 1000.0
+                    out.append({"start": st, "end": st + (du or 2), "text": txt})
+            if out:
+                return out
+        except Exception:
+            pass
+    # TTML usado por algunas pistas de Piped
+    def tt_time(value):
+        m = re.match(r"(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$", value or "")
+        if m:
+            h = int(m.group(1) or 0)
+            mi = int(m.group(2))
+            sec = int(m.group(3))
+            frac = float("0." + m.group(4)) if m.group(4) else 0
+            return h * 3600 + mi * 60 + sec + frac
+        try:
+            return float(value)
+        except Exception:
+            return 0.0
+    for m in re.finditer(r'<p[^>]*\bbegin="([^"]+)"[^>]*\bend="([^"]+)"[^>]*>(.*?)</p>', raw or "", re.S):
+        st, en = tt_time(m.group(1)), tt_time(m.group(2))
+        txt = html.unescape(re.sub(r"<[^>]+>", " ", m.group(3)))
+        txt = re.sub(r"\s+", " ", txt).strip()
+        if txt and en > st:
+            out.append({"start": st, "end": en, "text": txt})
+    if out:
+        return out
     # srv3 / timetext XML
     for m in re.finditer(r'<p t="(\d+)" d="(\d+)">(.*?)</p>', raw, re.S):
         st = int(m.group(1)) / 1000.0
@@ -255,16 +290,33 @@ def parse_caption_text(raw):
 def translate_one(text, source, target):
     if not text:
         return ""
-    if source == target:
+    source = (source or "auto").strip()
+    target = (target or "es").strip()
+    if source != "auto" and source.split("-")[0].lower() == target.split("-")[0].lower():
         return text
-    url = ("https://api.mymemory.translated.net/get?q="
-           + urllib.parse.quote(text)
-           + "&langpair=" + urllib.parse.quote(f"{source}|{target}"))
-    data = json.loads(http_get(url, timeout=15))
-    out = (data.get("responseData") or {}).get("translatedText", "") or ""
-    if re.search(r"QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|quota", out or "", re.I):
-        return text
-    return out or text
+    if len(text) > 5000:
+        raise ValueError("texto demasiado largo (máximo 5000 caracteres)")
+    # Google primero; MyMemory queda como respaldo.
+    try:
+        url = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl="
+               + urllib.parse.quote(source) + "&tl=" + urllib.parse.quote(target)
+               + "&dt=t&q=" + urllib.parse.quote(text))
+        data = json.loads(http_get(url, timeout=15))
+        out = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip()
+        if out and out != text:
+            return out
+    except Exception:
+        pass
+    try:
+        url = ("https://api.mymemory.translated.net/get?q=" + urllib.parse.quote(text)
+               + "&langpair=" + urllib.parse.quote(f"{source}|{target}"))
+        data = json.loads(http_get(url, timeout=15))
+        out = (data.get("responseData") or {}).get("translatedText", "") or ""
+        if out and not re.search(r"QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|quota", out, re.I):
+            return out
+    except Exception:
+        pass
+    return text
 
 # ---------------- HTTP ----------------
 class Handler(BaseHTTPRequestHandler):
