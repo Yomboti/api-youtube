@@ -709,7 +709,9 @@ function langPairFor(target){
 function detectSourceLang(text, target){
   // Heurística ligera: busca caracteres/palabras típicas. Por defecto 'en'.
   var t=' '+String(text||'').toLowerCase()+' ';
-  if(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(text)) return 'ja';
+  if(/[\u3040-\u30ff]/.test(text)) return 'ja';
+  if(/[\uac00-\ud7af]/.test(text)) return 'ko';
+  if(/[\u4e00-\u9fff]/.test(text)) return 'zh-CN';
   if(/\b(de|der|die|das|und|ist|ich|nicht|ein|eine)\b/.test(t)) return 'de';
   if(/\b(le|la|les|des|est|je|tu|vous|avec|pour|dans)\b/.test(t)) return 'fr';
   if(/\b(il|lo|gli|che|di|e|non|sono|con|per)\b/.test(t) && !/\b(de|en|que)\b/.test(t)) return 'it';
@@ -723,25 +725,59 @@ function translateText(text, target){
     if(!clean){ resolve(''); return; }
     var key=target+'|'+clean;
     if(transCache[key]!==undefined){ resolve(transCache[key]); return; }
-    var src = 'auto';
-    // Si el texto ya está claramente en el idioma destino, no lo muevas.
-    if(target==='es' && detectSourceLang(clean, target)==='es' && /[áéíóúñ¿¡]/.test(clean)){ transCache[key]=clean; resolve(clean); return; }
-    // Motor principal: Google Translate directo desde la pagina (sin clave).
-    // Si el servidor no responde, respaldo con la API propia (Cloudflare).
-    var gUrl='https://translate.googleapis.com/translate_a/single?client=gtx&sl='+encodeURIComponent(src)+'&tl='+encodeURIComponent(target)+'&dt=t&q='+encodeURIComponent(clean);
-    fetch(gUrl).then(function(r){ if(!r.ok) throw new Error('google '+r.status); return r.json(); }).then(function(d){
-      var out='';
-      if(d && d[0]){ for(var i=0;i<d[0].length;i++){ if(d[0][i] && d[0][i][0]) out+=d[0][i][0]; } }
-      out=(out||'').replace(/\s+/g,' ').trim();
-      if(!out) throw new Error('vacio');
+    var srcDetected = detectSourceLang(clean, target);
+    // Si ya está claramente en el idioma destino, no lo muevas.
+    if(target==='es' && srcDetected==='es' && /[áéíóúñ¿¡]/.test(clean)){ transCache[key]=clean; resolve(clean); return; }
+    if(clean===clean.toUpperCase() && !/[A-Z]{2,}/.test(clean)){ /* símbolos */ }
+    function isBad(out){
+      return !out || !String(out).trim() || /QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|ice_age|quota|AUTO.*INVALID/i.test(out);
+    }
+    function finish(out){
+      out=String(out||'').replace(/\s+/g,' ').trim();
       transCache[key]=out; resolve(out);
-    }).catch(function(){
-      var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(src)+'&to='+encodeURIComponent(target);
-      fetch(url).then(function(r){ return r.json(); }).then(function(d){
-        var out = (d && d.translation) ? d.translation : clean;
-        if(out && /QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|ice_age|quota/i.test(out)) out=clean;
-        transCache[key]=out; resolve(out);
-      }).catch(function(){ resolve(clean); });
+    }
+    // 1) MyMemory directo (CORS *, funciona desde el navegador y acepta par fijo)
+    function viaMyMemory(){
+      var pair=(srcDetected&&srcDetected!=='auto'?srcDetected:'en')+'|'+target;
+      // Si el detectado es ja por CJK, myMemory usa ja; si es en por defecto, en.
+      var url='https://api.mymemory.translated.net/get?q='+encodeURIComponent(clean)+'&langpair='+encodeURIComponent(pair);
+      return fetch(url).then(function(r){ if(!r.ok) throw new Error('mm '+r.status); return r.json(); }).then(function(d){
+        var out=(d && d.responseData && d.responseData.translatedText)? String(d.responseData.translatedText):'';
+        if(isBad(out)) throw new Error('mm vacio/invalido');
+        if(out===clean && srcDetected!==target) throw new Error('mm sin traducir');
+        return out;
+      });
+    }
+    // 2) Google directo (CORS *, sl=auto)
+    function viaGoogle(){
+      var gUrl='https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='+encodeURIComponent(target)+'&dt=t&q='+encodeURIComponent(clean);
+      return fetch(gUrl).then(function(r){ if(!r.ok) throw new Error('google '+r.status); return r.json(); }).then(function(d){
+        var out='';
+        if(d && d[0]){ for(var i=0;i<d[0].length;i++){ if(d[0][i] && d[0][i][0]) out+=d[0][i][0]; } }
+        out=(out||'').replace(/\s+/g,' ').trim();
+        if(!out) throw new Error('google vacio');
+        if(out===clean && srcDetected!==target) throw new Error('google sin traducir');
+        return out;
+      });
+    }
+    // 3) API propia (Cloudflare) como respaldo, pasando el idioma detectado (no auto)
+    function viaApi(){
+      var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(srcDetected||'en')+'&to='+encodeURIComponent(target);
+      return fetch(url).then(function(r){ return r.json(); }).then(function(d){
+        var out=(d && d.translation)? String(d.translation):'';
+        if(isBad(out)) throw new Error('api invalida');
+        if(out===clean && srcDetected!==target) throw new Error('api sin traducir');
+        return out;
+      });
+    }
+    viaMyMemory().then(finish).catch(function(e1){
+      return viaGoogle().then(finish).catch(function(e2){
+        return viaApi().then(finish).catch(function(e3){
+          // Último recurso: mostrar original, pero dejar constancia en consola
+          try{ console.warn('[subs] sin traducción', clean, e1&&e1.message, e2&&e2.message, e3&&e3.message); }catch(_){}
+          finish(clean);
+        });
+      });
     });
   });
 }
@@ -898,25 +934,30 @@ function loadCaptions(videoId){
     return tryJson3(urls[i]).catch(function(){ return attemptJson(i+1); });
   }
   var wantLang = ($('langSel') && $('langSel').value) || 'es';
-  // Via principal: pista externa firmada via Piped (incluye voz automatica ASR).
-  // Si eso no entrega texto, respaldo con la API propia y luego timedtext publico.
-  var apiList = pipedCaptions(videoId, wantLang)
-    .catch(function(){
-      return fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+encodeURIComponent(wantLang)+'&track=auto')
-        .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
-        .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); });
-    })
+  // Nuevo orden probado (2026-12-23):
+  // 1) API propia en Cloudflare: ya devuelve lineas reales con tiempos para videos con pista (control dQw4w9WgXcQ verificado).
+  //    OJO: pedimos lang=en (fuente) y NO lang=es, porque si el Worker elige la pista ya en espanol,
+  //    la pagina no necesita traducir pero tampoco demuestra la traduccion; al pedir 'en' forzamos pista fuente
+  //    y la pagina la traduce al idioma elegido. Si langSel es es, igual pedimos fuente en-> traducimos a es.
+  //    Si el video solo trae espanol, el Worker devuelve esa pista y la traduccion es->es no la toca.
+  // 2) Piped directo desde la pagina (incluye ASR).
+  // 3) timedtext publico.
+  var srcLang = 'en';
+  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+srcLang+'&track=auto')
+    .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
+    .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); })
+    .catch(function(){ return pipedCaptions(videoId, wantLang); })
     .catch(function(){ return attemptJson(0); });
   apiList.then(function(list){
     if(captionState.videoId!==videoId) return;
-    captions=list;
+    captions=list.map(function(c){ return {start:+c.start||0,end:+c.end||(+c.start||0)+2,text:String(c.text||'').replace(/\s+/g,' ').trim(),trans:(c.trans!==undefined?c.trans:null)}; }).filter(function(c){return c.text;});
     captionState.loading=false;
     if(!captions.length){
       setSubsNow('Este video no trae subtítulo externo legible (el texto que se ve va <b>quemado en la imagen</b>). Sin pista de YouTube no hay texto que traducir aquí. En videos con CC / voz automática sí aparecerá traducido.');
       $('subsHint').textContent='Sin pista legible para esta página. Usa el botón CC del reproductor oficial (arriba) para subtítulos de YouTube.';
       return;
     }
-    $('subsHint').textContent='Subtítulos cargados ('+captions.length+' líneas). Se traducen solos al idioma elegido; toca una línea para verla grande.';
+    $('subsHint').textContent='Subtítulos cargados ('+captions.length+' líneas) en su idioma original. Se están traduciendo solos a «'+$('langSel').value+'»; toca una línea para verla grande.';
     renderSubsList();
     translateVisibleWindow(0);
   }).catch(function(){
@@ -932,12 +973,12 @@ function renderSubsList(){
     var row=document.createElement('div'); row.className='subs-line'; row.setAttribute('data-zid','subs-line');
     var tm=document.createElement('div'); tm.className='tm'; tm.textContent=fmtClock(c.start);
     var tx=document.createElement('div'); tx.className='tx';
-    tx.innerHTML = esc(c.trans!==null? c.trans : c.text) + (showOrig && c.trans!==null && c.trans!==c.text? '<small>'+esc(c.text)+'</small>':'');
+    tx.innerHTML = esc(c.trans!=null? c.trans : c.text) + (showOrig && c.trans!=null && c.trans!==c.text? '<small>'+esc(c.text)+'</small>':'');
     row.appendChild(tm); row.appendChild(tx);
     row.style.cursor='pointer';
     row.addEventListener('click', function(){
       if(player && player.seekTo){ try{ player.seekTo(c.start,true);}catch(e){} startedAt = Date.now()-(c.start*1000); }
-      setSubsNow('<div>'+esc(c.trans!==null? c.trans : c.text)+'</div>'+(showOrig? '<span class="from">'+esc(c.text)+'</span>':''));
+      setSubsNow('<div>'+esc(c.trans!=null? c.trans : c.text)+'</div>'+(showOrig? '<span class="from">'+esc(c.text)+'</span>':''));
     });
     box.appendChild(row);
   });
@@ -948,7 +989,7 @@ function translateVisibleWindow(atSec){
   // traduce por tandas cercanas a la posición actual
   var pending=[];
   captions.forEach(function(c,i){
-    if(c.trans===null && Math.abs(c.start-atSec)<240) pending.push(i);
+    if(c.trans==null && Math.abs(c.start-atSec)<240) pending.push(i);
   });
   pending.slice(0,14).forEach(function(i){
     translateText(captions[i].text, target).then(function(tr){
@@ -968,11 +1009,11 @@ function tickCaptions(t){
   if(idx>=0 && idx!==lastCaptionIdx){
     lastCaptionIdx=idx;
     var c=captions[idx];
-    var txt = c.trans!==null? c.trans : c.text;
+    var txt = (c.trans!=null)? c.trans : c.text;
     var html='<div>'+esc(txt)+'</div>';
-    if($('subsOrigChk').checked && c.trans!==null && c.trans!==c.text) html+='<span class="from">'+esc(c.text)+'</span>';
+    if($('subsOrigChk').checked && c.trans!=null && c.trans!==c.text) html+='<span class="from">'+esc(c.text)+'</span>';
     setSubsNow(html);
-    if(c.trans===null){
+    if(c.trans==null){
       translateText(c.text, $('langSel').value).then(function(tr){
         c.trans=tr;
         if(lastCaptionIdx===idx) setSubsNow('<div>'+esc(tr)+'</div>'+($('subsOrigChk').checked? '<span class="from">'+esc(c.text)+'</span>':''));
@@ -997,7 +1038,7 @@ $('langSel').addEventListener('change', function(){
 });
 $('copySubsBtn').addEventListener('click', function(){
   if(!captions.length){ showOkTransient('Aún no hay transcripción para copiar.'); return; }
-  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!==null? c.trans : c.text); });
+  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!=null? c.trans : c.text); });
   copyText(lines.join('\n'), 'Transcripción copiada ('+captions.length+' líneas).');
 });
 $('retrySubsBtn').addEventListener('click', function(){
@@ -1023,7 +1064,7 @@ renderQueue();
 </body>
 </html>
 scripción para copiar.'); return; }
-  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!==null? c.trans : c.text); });
+  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!=null? c.trans : c.text); });
   copyText(lines.join('\n'), 'Transcripción copiada ('+captions.length+' líneas).');
 });
 $('retrySubsBtn').addEventListener('click', function(){
