@@ -26,7 +26,7 @@ function json(obj, status = 200) {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
-      'Cache-Control': 'public, max-age=30',
+      'Cache-Control': 'no-store',
     },
   });
 }
@@ -243,26 +243,44 @@ async function captionTrack(video, lang) {
   return [];
 }
 
+async function translateViaGoogle(text, src, dst) {
+  // Endpoint público de Google Translate (sin clave). sl=auto detecta el
+  // idioma, así que sirve igual para inglés ASR, chino o cualquier voz.
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(dst)}&dt=t&q=${encodeURIComponent(text)}`;
+  const r = await fetch(url, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error('google ' + r.status);
+  const d = await r.json();
+  // Formato: [[["trad1","orig1",...],["trad2","orig2",...]], ...]
+  let out = '';
+  if (Array.isArray(d) && Array.isArray(d[0])) {
+    for (const seg of d[0]) if (seg && seg[0]) out += seg[0];
+  }
+  return out.trim();
+}
+
 async function translateOne(text, from, to) {
   if (!text) return '';
-  const src = String(from || 'en');
+  const src = String(from || 'auto');
   const dst = String(to || 'es');
   const base = src.split('-')[0].toLowerCase();
-  if (base === dst.split('-')[0].toLowerCase()) return text;
-  // MyMemory no acepta variantes largas tipo zh-CN en todos los casos;
-  // se intenta el código pedido y, si falla, la base (zh->es, en->es...).
-  const tries = [...new Set([src, base])];
+  if (src !== 'auto' && base === dst.split('-')[0].toLowerCase()) return text;
+  // 1) Google (principal): detecta el idioma solo, ideal para ASR en inglés.
+  try {
+    const out = await translateViaGoogle(text, src === 'auto' ? 'auto' : base, dst);
+    if (out && out !== text) return out;
+    if (out) return out;
+  } catch (e) { /* siguiente proveedor */ }
+  // 2) MyMemory (respaldo)
+  const tries = [...new Set([src, base].filter(s => s && s !== 'auto'))];
   let last = text;
   for (const s of tries) {
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(s + '|' + dst)}`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA } });
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, cf: { cacheTtl: 0 } });
       const d = await r.json().catch(() => ({}));
       let out = (d.responseData && d.responseData.translatedText) || '';
       if (/QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|quota/i.test(out)) continue;
       if (!out) continue;
-      // MyMemory a veces devuelve el mismo texto si no tradujo: se acepta
-      // solo si difiere o si ya es el último intento.
       last = out;
       if (out !== text) return out;
     } catch (e) { /* siguiente intento */ }
