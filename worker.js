@@ -16,6 +16,8 @@ const PIPED = [
   'https://pipedapi.reallyaweso.me',
   'https://pipedapi.drg.li',
 ];
+const RESPONSE_CACHE = new Map();
+const CACHE_TTL_MS = 5 * 60 * 1000;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
 function json(obj, status = 200) {
@@ -31,6 +33,33 @@ function json(obj, status = 200) {
   });
 }
 
+function normalizePipedItem(it) {
+  const type = it.type || 'stream';
+  if (type === 'stream') {
+    const m = (it.url || '').match(/[?&]v=([A-Za-z0-9_-]{11})/);
+    const id = m ? m[1] : (it.videoId || '');
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    return { type:'stream', id, title:it.title||id, uploader:it.uploaderName||'',
+      thumbnail:`https://i.ytimg.com/vi/${id}/mqdefault.jpg`, duration:it.duration||0,
+      views:it.views||0, uploaded:it.uploadedDate||'' };
+  }
+  if (type === 'playlist') {
+    const id = it.playlistId || ((it.url||'').match(/[?&]list=([^&]+)/)||[])[1] || '';
+    if (!id) return null;
+    return { type:'playlist', id, title:it.name||it.title||'Lista', uploader:it.uploaderName||'',
+      thumbnail:it.thumbnail||'', url:it.url||`https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`,
+      views:it.videos||0, uploaded:it.uploaded||'' };
+  }
+  if (type === 'channel') {
+    const id = it.url || it.channelId || '';
+    if (!id) return null;
+    return { type:'channel', id, title:it.name||it.title||'Canal', uploader:it.subscribers||'',
+      thumbnail:it.thumbnail||'', url:/^https?:/.test(id)?id:`https://www.youtube.com/channel/${encodeURIComponent(id)}`,
+      views:0, uploaded:'' };
+  }
+  return null;
+}
+
 async function pipedSearch(q, filter, nextpage) {
   let lastErr = null;
   for (const base of PIPED) {
@@ -40,22 +69,7 @@ async function pipedSearch(q, filter, nextpage) {
       const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } });
       if (!r.ok) throw new Error('piped ' + r.status);
       const data = await r.json();
-      const items = [];
-      for (const it of (data.items || [])) {
-        if (it.type !== 'stream') continue;
-        const m = (it.url || '').match(/[?&]v=([A-Za-z0-9_-]{11})/);
-        const id = m ? m[1] : (it.videoId || '');
-        if (!id) continue;
-        items.push({
-          id,
-          title: it.title || id,
-          uploader: it.uploaderName || '',
-          thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
-          duration: it.duration || 0,
-          views: it.views || 0,
-          uploaded: it.uploadedDate || '',
-        });
-      }
+      const items = (data.items || []).map(normalizePipedItem).filter(Boolean);
       return { items, nextpage: data.nextpage || null, source: base };
     } catch (e) { lastErr = e; }
   }
@@ -192,23 +206,26 @@ function parseXmlCaptions(xml) {
 }
 
 async function captionTrack(video, lang) {
+  const cacheKey = 'captions:' + video + ':' + (lang||'en');
+  const cached = RESPONSE_CACHE.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return cached.value;
   // 1) Pista firmada de Piped (incluye la automática ASR, típ. en inglés).
   //    Orden: idioma pedido > español > inglés > primera disponible.
   try {
     const p = await pipedSubtitles(video);
     const want = (lang || 'en').toLowerCase();
-    const pick = (arr) => arr.find(s => (s.lang || '').toLowerCase() === want)
-      || arr.find(s => (s.lang || '').toLowerCase().startsWith(want.split('-')[0]))
-      || arr.find(s => (s.lang || '').toLowerCase() === 'es')
-      || arr.find(s => (s.lang || '').toLowerCase().startsWith('es'))
-      || arr.find(s => (s.lang || '').toLowerCase() === 'en')
-      || arr.find(s => (s.lang || '').toLowerCase().startsWith('en'))
-      || arr[0];
+    const pick = (arr) => {
+      const exact = arr.find(s => (s.lang || '').toLowerCase() === want);
+      const prefix = arr.find(s => (s.lang || '').toLowerCase().startsWith(want.split('-')[0]));
+      const english = arr.find(s => (s.lang || '').toLowerCase().startsWith('en'));
+      const spanish = arr.find(s => (s.lang || '').toLowerCase().startsWith('es'));
+      return exact || prefix || english || spanish || arr.find(s => s.kind === 'manual') || arr[0];
+    };
     const track = pick(p.tracks);
     if (track && track.url) {
       const txt = await (await fetch(track.url, { headers: { 'User-Agent': UA } })).text();
       const lines = await timedtextParse(txt);
-      if (lines.length) return lines;
+      if (lines.length) { RESPONSE_CACHE.set(cacheKey,{value:lines,expires:Date.now()+CACHE_TTL_MS}); return lines; }
     }
     // Sin pista útil en Piped: sigue con timedtext público.
   } catch (e) { /* sigue con timedtext público */ }
@@ -232,7 +249,7 @@ async function captionTrack(video, lang) {
             const st = (ev.tStartMs || 0) / 1000, du = (ev.dDurationMs || 0) / 1000;
             out.push({ start: st, end: st + (du || 2), text: txt });
           }
-          if (out.length) return out;
+          if (out.length) { RESPONSE_CACHE.set(cacheKey,{value:out,expires:Date.now()+CACHE_TTL_MS}); return out; }
         }
       } else {
         const out = parseXmlCaptions(await res.text());
@@ -310,6 +327,7 @@ export default {
         const query = q('q').trim();
         if (!query) return json({ error: 'falta q' }, 400);
         const filter = q('filter', 'videos');
+        if (!['videos','playlists','channels','music'].includes(filter)) return json({ error:'filtro inválido' },400);
         try {
           return json(await pipedSearch(query, filter, q('nextpage')));
         } catch (e) {
@@ -331,6 +349,7 @@ export default {
       if (path === '/translate' && request.method === 'GET') {
         const text = q('text');
         if (!text) return json({ error: 'falta text' }, 400);
+        if (text.length > 5000) return json({ error:'texto demasiado largo (máximo 5000 caracteres)' },413);
         const from = q('from', 'en'), to = q('to', 'es');
         return json({ translation: await translateOne(text, from, to), from, to });
       }
@@ -338,6 +357,7 @@ export default {
       if (path === '/translate' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const texts = body.texts || (body.text ? [body.text] : []);
+        if (!Array.isArray(texts) || texts.length > 30 || texts.some(t => typeof t !== 'string' || t.length > 5000)) return json({error:'lote inválido: máximo 30 textos de 5000 caracteres'},413);
         const from = body.from || 'en', to = body.to || 'es';
         const trs = [];
         for (const t of texts) trs.push(await translateOne(t, from, to));
