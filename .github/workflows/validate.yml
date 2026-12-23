@@ -1,0 +1,35 @@
+name: Validate API and player source
+
+on:
+  push:
+    branches: ["main", "fix/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile Python API
+        run: python -m py_compile app.py
+      - name: Test subtitle parsers
+        run: python -m unittest discover -s tests -v
+      - name: Check Cloudflare Worker syntax
+        run: node --input-type=module --check < worker.js
+      - name: Check HTML closing structure
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          s = Path("index.html").read_text(encoding="utf-8").lower()
+          assert s.count("</html>") == 1, "index.html must have exactly one closing html tag"
+          assert s.rstrip().endswith("</html>"), "unexpected content after closing html tag"
+          assert s.count("</script>") == 1, "index.html must have exactly one script closing tag"
+          print("HTML structure checks passed")
+          PY
