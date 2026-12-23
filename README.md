@@ -55,6 +55,16 @@ No requiere Termux para usar la web publicada: este servidor local es opcional.
 - Una respuesta vacía de subtítulos no demuestra que el video no tenga CC: YouTube puede exigir sesión, firma o una IP no bloqueada.
 - Google y MyMemory pueden devolver texto original o limitar solicitudes desde determinadas IP. La página mantiene la traducción en el navegador como ruta principal.
 
+## Publicación automática
+
+- **GitHub Pages:** el workflow `.github/workflows/deploy-pages.yml` prepara el sitio estático, sustituye los marcadores de URL y publica `index.html` en `https://yomboti.github.io/api-youtube/`.
+- En GitHub, abre **Settings → Pages** y selecciona **GitHub Actions** como fuente de publicación. Es un ajuste de repositorio que no se puede hacer desde un commit.
+- **Cloudflare Worker:** el workflow `.github/workflows/deploy-worker.yml` está protegido y no despliega hasta que se active expresamente.
+- Para habilitarlo, crea en **Settings → Secrets and variables → Actions** los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`, y la variable `CLOUDFLARE_DEPLOY_ENABLED=true`. El token debe tener permisos para editar Workers en la cuenta correcta.
+- Una vez configurado, el workflow publica `worker.js` como Worker `api-youtube` en los pushes a `main`; también admite ejecución manual.
+
+No guardes el token ni el ID de cuenta dentro del repositorio o del código.
+
 ## Validación
 
 El workflow de GitHub Actions comprueba sintaxis Python/JavaScript y ejecuta pruebas de los formatos de subtítulos. La validación estática no sustituye pruebas en el navegador ni confirma disponibilidad externa de YouTube/Piped.

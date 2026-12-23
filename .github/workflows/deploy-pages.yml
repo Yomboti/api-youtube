@@ -1,0 +1,57 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare static site
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+          sed -i 's|__ZAPIA_SITE_URL__|https://yomboti.github.io/api-youtube|g' _site/index.html
+          sed -i 's|__ZAPIA_SITE_ORIGIN__|https://yomboti.github.io|g' _site/index.html
+          sed -i '/property="og:image"/d; /name="twitter:image"/d; /apple-touch-icon/d' _site/index.html
+          cat > _site/manifest.webmanifest <<'EOF'
+          {
+            "name": "Reproductor avanzado de YouTube",
+            "short_name": "YouTube+",
+            "start_url": "/api-youtube/",
+            "scope": "/api-youtube/",
+            "display": "standalone",
+            "background_color": "#0f0f12",
+            "theme_color": "#0f0f12"
+          }
+          EOF
+          touch _site/.nojekyll
+          if grep -R -n '__ZAPIA_' _site; then
+            echo "Quedaron marcadores de configuración sin sustituir."
+            exit 1
+          fi
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
