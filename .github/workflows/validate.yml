@@ -1,4 +1,4 @@
-name: Validate API and player source
+name: Validate API and player source (revision 2)
 
 on:
   push:
