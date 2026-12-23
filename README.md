@@ -1,61 +1,60 @@
-# API propia de YouTube (para el reproductor avanzado)
+# API YouTube — Yomboti
 
-Chiquita, sin dependencias: un solo archivo `app.py` con la biblioteca estándar de Python 3.
-Busca videos, lista/descarga subtítulos y traduce. Pensada para conectarla a la página
-`Reproductor avanzado de YouTube` (site.zapia.com/p5wjitij) o a cualquier otro cliente.
+Proyecto del reproductor web. La página principal se publica con GitHub Pages; la API principal corre en Cloudflare Workers y `app.py` es una alternativa local para Termux/PC.
 
-## Cómo correrla
+## Componentes
 
-### En tu Termux (Android)
-```bash
-pkg install python
-cd api-youtube
-python3 app.py
-```
-Queda en `http://0.0.0.0:8000`. En la página, cambia las instancias de búsqueda por la IP de tu teléfono en la WiFi (ej. `http://192.168.1.50:8000`). Como CORS está abierto (`*`), el navegador acepta las llamadas desde la página publicada.
-
-### En una PC
-```bash
-python3 app.py
-# o con puerto distinto:
-PORT=9000 python3 app.py
-```
-
-### 24/7 gratis (Render, recomendado)
-1. Sube esta carpeta a un repo de GitHub.
-2. En render.com → New → Web Service → elige el repo.
-3. Runtime: Python. Comando de arranque: `python3 app.py` (Render inyecta `PORT`, la app ya lo respeta).
-4. Te dará una URL tipo `https://tu-api.onrender.com`. Pon esa URL como primera instancia en la página.
-
-> Nota de límites honestos: YouTube puede bloquear IPs de centros de datos si abusas de la búsqueda. Por eso la búsqueda intenta primero YouTube directo y, si falla, cae a instancias públicas de Piped; los subtítulos dependen de que YouTube entregue la pista (si no, la página avisa y ofrece el CC del reproductor oficial). La traducción usa MyMemory gratuito sin clave (tiene cuota diaria anónima; si la agotas, reemplaza `translate_one` por tu proveedor).
+- `index.html`: reproductor, búsqueda, cola, subtítulos traducidos y pantalla completa.
+- `worker.js`: API Cloudflare Workers.
+- `app.py`: API Python 3 sin dependencias externas.
+- Los motores públicos (Piped, YouTube, Google Translate y MyMemory) pueden limitar solicitudes según IP, región o cuota. Ningún fallback garantiza acceso a todos los videos.
 
 ## Endpoints
 
-| Ruta | Qué devuelve |
+| Ruta | Uso |
 |---|---|
-| `GET /health` | `{"ok": true}` |
-| `GET /search?q=...&filter=videos\|playlists\|channels[&nextpage=...]` | `{"items":[{id,title,uploader,thumbnail,duration,views,uploaded}],"nextpage":...}` |
-| `GET /captions?video=ID` | Lista de pistas: `{"tracks":[{lang,name,kind}]}` |
-| `GET /captions?video=ID&lang=en&track=auto[&fmt=json3]` | `{"lines":[{start,end,text}]}` |
-| `GET /translate?text=...&from=en&to=es` | `{"translation": "..."}` |
-| `POST /translate` con `{"texts":[...],"from":"en","to":"es"}` | `{"translations":[...]}` |
+| `GET /health` | Estado de la API |
+| `GET /search?q=...&filter=videos` | Buscar videos |
+| `GET /search?q=...&filter=playlists` | Buscar listas (si la instancia Piped lo soporta) |
+| `GET /search?q=...&filter=channels` | Buscar canales (si la instancia Piped lo soporta) |
+| `GET /search?q=...&filter=music` | Buscar música (mapeado a `music_songs` en Piped) |
+| `GET /captions?video=ID` | Listar pistas conocidas |
+| `GET /captions?video=ID&lang=en&track=auto` | Descargar líneas con tiempos |
+| `GET /translate?text=...&from=auto&to=es` | Traducir una línea |
+| `POST /translate` | Traducir hasta 30 líneas por lote |
 
-Ejemplos:
+Las líneas de subtítulos tienen el formato `{start,end,text}`. Se reconocen JSON3, TTML, SRV3/XML y WebVTT. La recuperación prioriza URLs firmadas expuestas por Piped y después intenta timedtext público de YouTube.
+
+## Ejecutar la API Python en Termux
+
 ```bash
-curl "http://localhost:8000/search?q=reggaeton+cuba"
-curl "http://localhost:8000/captions?video=dQw4w9WgXcQ"
-curl "http://localhost:8000/captions?video=dQw4w9WgXcQ&lang=en&track=auto"
-curl "http://localhost:8000/translate?text=Good%20morning&from=en&to=es"
+pkg install python
+python3 app.py
 ```
 
-## Conectarla a la página de Zapia
-En `sites/youtube-player-v2/index.html`, la lista `PIPED_INSTANCES` ya acepta cualquier base.
-Agrega tu URL como primera:
-```js
-var PIPED_INSTANCES = [
-  'https://tu-api.onrender.com',
-  'https://api.piped.private.coffee',
-  ...
-];
+Por defecto escucha en `0.0.0.0:8000`. Para cambiar el puerto:
+
+```bash
+PORT=9000 python3 app.py
 ```
-Ojo: `PIPED_INSTANCES` espera el formato Piped (`/search?q=&filter=...`). Esta API devuelve items `stream` compatibles porque `/search` normaliza a ese shape (id/title/uploaderName en la página se leen de `videoId`... si tu API devuelve `id` directo, ajusta `normalizeItems` en la página para aceptar `it.id`). Si prefieres no tocar la página, sirve Piped directamente apuntando a tu instancia.
+
+No requiere Termux para usar la web publicada: este servidor local es opcional.
+
+## URLs del proyecto
+
+- GitHub: https://github.com/Yomboti/api-youtube
+- GitHub Pages: https://yomboti.github.io/api-youtube/
+- Cloudflare Worker: https://api-youtube.yosbanis91.workers.dev/
+
+## Límites y seguridad
+
+- No se guardan tokens ni claves en el repositorio.
+- CORS está abierto para permitir que GitHub Pages llame a la API; para uso público intensivo conviene restringir orígenes y añadir rate limiting con Cloudflare.
+- Se rechazan consultas mayores de 200 caracteres, textos mayores de 5000 y lotes POST mayores de 30 líneas.
+- La caché en memoria de Cloudflare/Python es temporal; no es almacenamiento persistente.
+- Una respuesta vacía de subtítulos no demuestra que el video no tenga CC: YouTube puede exigir sesión, firma o una IP no bloqueada.
+- Google y MyMemory pueden devolver texto original o limitar solicitudes desde determinadas IP. La página mantiene la traducción en el navegador como ruta principal.
+
+## Validación
+
+El workflow de GitHub Actions comprueba sintaxis Python/JavaScript y ejecuta pruebas de los formatos de subtítulos. La validación estática no sustituye pruebas en el navegador ni confirma disponibilidad externa de YouTube/Piped.
