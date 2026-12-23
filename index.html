@@ -934,6 +934,19 @@ function parseCaptionAny(text){
     if(txt && en>st) tt.push({start:st,end:en,text:txt,trans:null});
   }
   if(tt.length) return tt;
+  // WebVTT: separar la marca de tiempo final del texto de la línea.
+  var vtt=[];
+  t.split(/\n\s*\n+/).forEach(function(block){
+    var mm=block.match(/(\d+):(\d+):(\d+)\.(\d+)\s+-->\s+(\d+):(\d+):(\d+)\.(\d+)/);
+    if(!mm) return;
+    var g=mm.slice(1).map(Number);
+    var st=g[0]*3600+g[1]*60+g[2]+g[3]/1000;
+    var en=g[4]*3600+g[5]*60+g[6]+g[7]/1000;
+    var tx=block.split('-->').slice(1).join('-->');
+    tx=tx.replace(/^\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*/,'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+    if(tx && en>st) vtt.push({start:st,end:en,text:tx,trans:null});
+  });
+  if(vtt.length) return vtt;
   return parseTimedText(t);
 }
 function pipedCaptions(videoId, wantLang){
