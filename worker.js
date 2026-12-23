@@ -151,7 +151,8 @@ async function timedtextParse(text) {
     const g = m.slice(1).map(Number);
     const st = g[0]*3600 + g[1]*60 + g[2] + g[3]/1000;
     const en = g[4]*3600 + g[5]*60 + g[6] + g[7]/1000;
-    const txt = block.split('-->').pop().replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    let txt = block.split('-->').slice(1).join('-->');
+    txt = txt.replace(/^\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*/, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
     if (txt) out.push({ start: st, end: en, text: txt });
   }
   return out;
