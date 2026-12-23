@@ -80,21 +80,32 @@ def search_via_piped(q, filt, nextpage):
             continue
         items = []
         for it in data.get("items", []):
-            if it.get("type") != "stream":
-                continue
-            m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", it.get("url", ""))
-            vid = m.group(1) if m else (it.get("videoId") or "")
-            if not vid:
-                continue
-            items.append({
-                "id": vid,
-                "title": it.get("title", vid),
-                "uploader": it.get("uploaderName", ""),
-                "thumbnail": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
-                "duration": it.get("duration", 0),
-                "views": it.get("views", 0),
-                "uploaded": it.get("uploadedDate", ""),
-            })
+            kind = it.get("type", "stream")
+            if kind == "stream":
+                m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", it.get("url", ""))
+                vid = m.group(1) if m else (it.get("videoId") or "")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid or ""):
+                    continue
+                items.append({"type":"stream","id":vid,"title":it.get("title",vid),
+                    "uploader":it.get("uploaderName",""),
+                    "thumbnail":f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                    "duration":it.get("duration",0),"views":it.get("views",0),
+                    "uploaded":it.get("uploadedDate","")})
+            elif kind == "playlist":
+                mm = re.search(r"[?&]list=([^&]+)", it.get("url",""))
+                pid = it.get("playlistId") or (mm.group(1) if mm else "")
+                if pid:
+                    items.append({"type":"playlist","id":pid,"title":it.get("name") or it.get("title") or "Lista",
+                        "uploader":it.get("uploaderName",""),"thumbnail":it.get("thumbnail",""),
+                        "url":it.get("url") or "https://www.youtube.com/playlist?list="+urllib.parse.quote(pid),
+                        "views":it.get("videos",0),"uploaded":it.get("uploaded","")})
+            elif kind == "channel":
+                cid = it.get("channelId") or it.get("url","")
+                if cid:
+                    channel_url = cid if cid.startswith("http") else "https://www.youtube.com/channel/"+cid
+                    items.append({"type":"channel","id":cid,"title":it.get("name") or it.get("title") or "Canal",
+                        "uploader":it.get("subscribers",""),"thumbnail":it.get("thumbnail",""),
+                        "url":channel_url,"views":0,"uploaded":""})
         return {"items": items, "nextpage": data.get("nextpage"), "source": base}
     raise RuntimeError(f"Piped no responde: {last_err}")
 
@@ -384,6 +395,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
+        if length > 200000:
+            return self._json({"error":"cuerpo demasiado grande"},413)
         raw = self.rfile.read(length) if length else b"{}"
         try:
             body = json.loads(raw.decode("utf-8", "ignore") or "{}")
@@ -391,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         if u.path == "/translate":
             texts = body.get("texts") or ([body["text"]] if body.get("text") else [])
+            if not isinstance(texts,list) or len(texts)>30 or any(not isinstance(t,str) or len(t)>5000 for t in texts):
+                return self._json({"error":"lote inválido: máximo 30 textos de 5000 caracteres"},413)
             source, target = body.get("from", "en"), body.get("to", "es")
             try:
                 trs = [translate_one(t, source, target) for t in texts]
