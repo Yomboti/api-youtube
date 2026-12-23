@@ -543,7 +543,12 @@ function playAtIndex(idx){
   $('empty').style.display='none';
   var frame=$('frame');
   frame.style.display='block';
-  frame.src = embedUrl(currentItem);
+  if(player && playerReady && typeof player.loadVideoById==='function'){
+    try{ player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0}); }
+    catch(e){ frame.src = embedUrl(currentItem); }
+  } else {
+    frame.src = embedUrl(currentItem);
+  }
   $('openYt').href = watchUrl(currentItem);
   $('nowTitle').style.display='block';
   $('nowTitle').textContent = currentItem.title;
@@ -552,7 +557,7 @@ function playAtIndex(idx){
   durHint = currentItem.duration||0;
   $('progBar').style.width='0%';
   $('progHint').textContent='';
-  usingIframeFallback = true; // hasta que la API oficial confirme estado
+  usingIframeFallback = !(player && playerReady);
   startProgressPoll();
   renderQueue();
   if($('subsChk').checked) loadCaptions(currentItem.id);
@@ -666,9 +671,10 @@ function tickProgress(){
     }catch(e){}
   }
   if((t===null || t===undefined || isNaN(t)) && usingIframeFallback){
-    // La API oficial no enganchó: reloj por hora real (cuenta carga y pausas).
-    t = (Date.now()-startedAt)/1000;
-    if(currentItem.start) t += currentItem.start;
+    // No inventar progreso mientras el iframe está cargando o pausado.
+    // El reloj estimado solo avanza después de confirmar PLAYING.
+    if(playerState===YT_PLAYING_FALLBACK){ t = (Date.now()-startedAt)/1000 + (currentItem.start||0); }
+    else t = currentItem.start||0;
   }
   if(t===null || t===undefined || isNaN(t)){
     t = currentItem.start||0;
@@ -678,8 +684,8 @@ function tickProgress(){
     $('progBar').style.width=pct+'%';
     $('progHint').textContent = fmtClock(t)+' / '+fmtClock(d)+'  ·  '+(100-pct>0.5? 'faltan '+fmtClock(d-t):'terminando…');
     if(usingIframeFallback && t>=d-1 && $('autoplayChk').checked){
-      // Respaldo: si la API oficial nunca enganchó, avanzar por tiempo.
-      goNext(false);
+      // El respaldo no avanza automáticamente: sin estado oficial no se puede
+      // afirmar que el video terminó (podría estar pausado o cargando).
     }
   } else {
     $('progHint').textContent = 'Reproduciendo… ' + fmtClock(t) + (usingIframeFallback? '  (la duración se confirma al cargar el reproductor)':'');
@@ -693,22 +699,25 @@ document.addEventListener('DOMContentLoaded', function(){
   tag.src='https://www.youtube.com/iframe_api';
   document.head.appendChild(tag);
 });
+var YT_PLAYING_FALLBACK=1;
 window.onYouTubeIframeAPIReady = function(){
   // El iframe ya existe en el HTML; lo envolvemos en un YT.Player para leer tiempo y fin.
   try{
     player = new YT.Player('frame', {
       events: {
-        'onReady': function(){ usingIframeFallback=false; },
+        'onReady': function(){ playerReady=true; usingIframeFallback=false; if(currentItem && player.loadVideoById){ try{player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0});}catch(e){} } },
         'onStateChange': function(ev){
+          playerState=ev.data;
           usingIframeFallback=false;
           if(ev.data===YT.PlayerState.ENDED){
             if($('autoplayChk').checked) goNext(false);
           }
           if(ev.data===YT.PlayerState.PLAYING){ startedAt = Date.now() - ((player.getCurrentTime?player.getCurrentTime():0)*1000); }
+          if(ev.data===YT.PlayerState.PAUSED || ev.data===YT.PlayerState.BUFFERING){ /* el tiempo lo da YT.Player */ }
         }
       }
     });
-  }catch(e){ player=null; }
+  }catch(e){ player=null; playerReady=false; }
 };
 
 // ---------- Subtítulos: descarga + traducción con IA (MyMemory) ----------
@@ -940,6 +949,7 @@ function fetchFirstOk(urls){
 }
 function loadCaptions(videoId){
   if(captionState.videoId===videoId && captions.length) return;
+  var thisEpoch=++captionEpoch;
   captionState={loading:true, videoId:videoId, tried:(captionState.tried||0)+1};
   captions=[]; $('subsList').innerHTML='';
   setSubsNow('<span class="spin"></span> Buscando subtítulos de este video…');
@@ -965,8 +975,7 @@ function loadCaptions(videoId){
   }
   function attemptJson(i){
     if(i>=2){
-      return fetchFirstOk(['https://www.youtube.com/api/timedtext?v='+videoId+'&type=list&fmt=json3','https://www.youtube.com/api/timedtext?v='+videoId+'&type=list'])
-        .then(function(list){ return list; });
+      return Promise.reject(new Error('no se obtuvo una pista JSON3'));
     }
     return tryJson3(urls[i]).catch(function(){ return attemptJson(i+1); });
   }
@@ -986,7 +995,7 @@ function loadCaptions(videoId){
     .catch(function(){ return pipedCaptions(videoId, wantLang); })
     .catch(function(){ return attemptJson(0); });
   apiList.then(function(list){
-    if(captionState.videoId!==videoId) return;
+    if(captionState.videoId!==videoId || thisEpoch!==captionEpoch) return;
     captions=list.map(function(c){ return {start:+c.start||0,end:+c.end||(+c.start||0)+2,text:String(c.text||'').replace(/\s+/g,' ').trim(),trans:(c.trans!==undefined?c.trans:null)}; }).filter(function(c){return c.text;});
     captionState.loading=false;
     if(!captions.length){
@@ -1000,7 +1009,7 @@ function loadCaptions(videoId){
     translateVisibleWindow(_t0);
     tickCaptions(_t0);
   }).catch(function(){
-    if(captionState.videoId!==videoId) return;
+    if(captionState.videoId!==videoId || thisEpoch!==captionEpoch) return;
     captionState.loading=false;
     setSubsNow('No pude leer los subtítulos de este video desde la página. En YouTube sí puedes activar los subtítulos con el botón <b>CC</b> dentro del reproductor.');
   });
@@ -1023,18 +1032,26 @@ function renderSubsList(){
   });
 }
 var lastCaptionIdx=-1;
+var captionEpoch=0;
+var playerReady=false;
+var playerState=-1;
 function translateVisibleWindow(atSec){
   var target=$('langSel').value;
+  var epoch=captionEpoch;
+  var videoId=currentItem && currentItem.id;
   // traduce por tandas cercanas a la posición actual
   var pending=[];
   captions.forEach(function(c,i){
     if(c.trans==null && Math.abs(c.start-atSec)<240) pending.push(i);
   });
   pending.slice(0,14).forEach(function(i){
-    translateText(captions[i].text, target).then(function(tr){
-      captions[i].trans=tr;
-      renderSubsList();
-    });
+    (function(index){
+      var original=captions[index].text;
+      translateText(original, target).then(function(tr){
+        if(epoch!==captionEpoch || !currentItem || currentItem.id!==videoId || $('langSel').value!==target) return;
+        if(captions[index] && captions[index].text===original){ captions[index].trans=tr; renderSubsList(); }
+      });
+    })(i);
   });
 }
 function tickCaptions(t){
@@ -1069,11 +1086,12 @@ $('subsChk').addEventListener('change', function(){
 });
 $('subsOrigChk').addEventListener('change', function(){ renderSubsList(); lastCaptionIdx=-1; });
 $('langSel').addEventListener('change', function(){
+  captionEpoch++;
   captions.forEach(function(c){ c.trans=null; });
   transCache={};
   lastCaptionIdx=-1;
   renderSubsList();
-  if(currentItem) tickProgress();
+  if(currentItem){ var pos=0; try{pos=player&&player.getCurrentTime?player.getCurrentTime():0;}catch(e){} translateVisibleWindow(pos); tickCaptions(pos); }
   showOkTransient('Idioma de traducción cambiado.');
 });
 $('copySubsBtn').addEventListener('click', function(){
@@ -1103,30 +1121,3 @@ renderQueue();
 </script>
 </body>
 </html>
-scripción para copiar.'); return; }
-  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!=null? c.trans : c.text); });
-  copyText(lines.join('\n'), 'Transcripción copiada ('+captions.length+' líneas).');
-});
-$('retrySubsBtn').addEventListener('click', function(){
-  if(!currentItem){ showOkTransient('Reproduce primero un video.'); return; }
-  captionState={loading:false,videoId:null,tried:0};
-  loadCaptions(currentItem.id);
-});
-
-// ---------- Enlace directo ?v= ----------
-try{
-  var qs=new URLSearchParams(location.search);
-  var preset=qs.get('v')||qs.get('url')||qs.get('video');
-  if(preset){
-    var f=extractVideo(preset);
-    if(f) playNow({id:f.id,start:f.start,title:'Video '+f.id});
-  }
-  var q0=qs.get('q')||qs.get('search');
-  if(q0){ $('searchInput').value=q0; doSearch(q0,'',false); }
-}catch(e){}
-
-renderQueue();
-</script>
-</body>
-</html>
-l>
