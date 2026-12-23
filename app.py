@@ -404,8 +404,6 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if length > 200000:
             return self._json({"error":"cuerpo demasiado grande"},413)
-        if length > 200000:
-            return self._json({"error":"cuerpo demasiado grande"},413)
         raw = self.rfile.read(length) if length else b"{}"
         try:
             body = json.loads(raw.decode("utf-8", "ignore") or "{}")
