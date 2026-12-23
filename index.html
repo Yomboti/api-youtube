@@ -167,7 +167,7 @@
     <h2>Subtítulos traducidos <span style="color:#888;font-size:13px;font-weight:400">(IA)</span></h2>
     <label class="lbl" for="langSel">Traducir a</label>
     <select id="langSel" data-zid="lang-select">
-      <option value="es" selected>Español</option>
+      <option value="es" selected>Español (automático)</option>
       <option value="en">English</option>
       <option value="pt">Português</option>
       <option value="fr">Français</option>
@@ -178,7 +178,7 @@
       <div class="subs-now" id="subsNow">Sin subtítulos todavía. Reproduce un video con voz o música con letra y activa arriba «Subtítulos traducidos».</div>
       <div id="subsList"></div>
     </div>
-    <div class="hint" id="subsHint">Los subtítulos usan los del propio video cuando YouTube los entrega. Si vienen en otro idioma, la página los traduce automáticamente al idioma elegido. Si un video no trae subtítulos, aparecerá el aviso aquí mismo.</div>
+    <div class="hint" id="subsHint">Los subtítulos usan los del propio video cuando YouTube los entrega. Si vienen en otro idioma, la página los traduce automáticamente al idioma elegido. Si el video trae voz automática (ASR) en inglés u otro idioma, se traduce solo al idioma elegido.</div>
     <div class="row" style="margin-top:10px">
       <button type="button" class="ghost small" id="copySubsBtn">Copiar transcripción traducida</button>
       <button type="button" class="ghost small" id="retrySubsBtn">Reintentar subtítulos</button>
@@ -654,16 +654,21 @@ function tickProgress(){
       if(t!==null) usingIframeFallback=false;
     }catch(e){}
   }
+  if((t===null || t===undefined || isNaN(t)) && usingIframeFallback){
+    // La API oficial no enganchó: reloj por hora real (cuenta carga y pausas).
+    t = (Date.now()-startedAt)/1000;
+    if(currentItem.start) t += currentItem.start;
+  }
   if(t===null || t===undefined || isNaN(t)){
-    // Sin lectura real aún: mostrar 0:00 en vez de un reloj inventado que se adelanta.
     t = currentItem.start||0;
   }
   if(d && d>0){
     var pct=Math.min(100, Math.max(0, (t/d)*100));
     $('progBar').style.width=pct+'%';
     $('progHint').textContent = fmtClock(t)+' / '+fmtClock(d)+'  ·  '+(100-pct>0.5? 'faltan '+fmtClock(d-t):'terminando…');
-    if(t>=d-1.5 && $('autoplayChk').checked && !usingIframeFallback){
-      // con API oficial el avance lo dispara el evento ENDED; esto es seguro extra
+    if(usingIframeFallback && t>=d-1 && $('autoplayChk').checked){
+      // Respaldo: si la API oficial nunca enganchó, avanzar por tiempo.
+      goNext(false);
     }
   } else {
     $('progHint').textContent = 'Reproduciendo… ' + fmtClock(t) + (usingIframeFallback? '  (la duración se confirma al cargar el reproductor)':'');
@@ -812,7 +817,8 @@ function loadCaptions(videoId){
     }
     return tryJson3(urls[i]).catch(function(){ return attemptJson(i+1); });
   }
-  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang=en&track=auto')
+  var wantLang = ($('langSel') && $('langSel').value) || 'es';
+  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+encodeURIComponent(wantLang)+'&track=auto')
     .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
     .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); })
     .catch(function(){ return attemptJson(0); });
