@@ -56,6 +56,10 @@
   .chip.on{background:#ff0033;border-color:#ff0033;color:#fff}
   .player-box{background:#000;border-radius:16px;overflow:hidden;border:1px solid #27272a;aspect-ratio:16/9;width:100%;position:relative}
   .player-box iframe{width:100%;height:100%;border:0;display:block}
+  .subs-overlay{position:absolute;left:50%;transform:translateX(-50%);bottom:34px;max-width:92%;text-align:center;pointer-events:none;z-index:6;display:none}
+  .subs-overlay span{background:rgba(0,0,0,.72);color:#fff;font-size:clamp(16px,4.5vw,24px);font-weight:700;line-height:1.35;padding:6px 12px;border-radius:8px;display:inline-block;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .subs-overlay .from{display:block;margin-top:4px}
+  .subs-overlay .from span{background:rgba(0,0,0,.55);color:#ddd;font-size:13px;font-weight:400}
   .empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#888;text-align:center;padding:20px;font-size:15px}
   .empty .play{font-size:54px;color:#ff0033}
   .now-title{font-size:16px;font-weight:700;margin:12px 0 2px;line-height:1.35}
@@ -137,6 +141,7 @@
         <div>Busca un video arriba o pega un enlace.<br>Al reproducirlo podrás ponerlo en <b>pantalla completa</b> ⛶</div>
       </div>
       <iframe id="frame" title="Reproductor de YouTube" style="display:none" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <div id="subsOverlay" class="subs-overlay" data-zid="subs-overlay"><span id="subsOverlayTxt"></span></div>
       <div id="speedBadge" data-zid="speed-badge" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:1;padding:5px 7px;border-radius:999px;pointer-events:none;display:none;z-index:5">↓ 0 KB/s</div>
     </div>
 
@@ -290,7 +295,7 @@ function watchUrl(item){
   return u;
 }
 function embedUrl(item){
-  return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
+  return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy=0&hl=es&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
 }
 function thumbFor(id){ return 'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'; }
 function showErr(box,msg){ box.textContent=msg; box.classList.add('show'); }
@@ -721,7 +726,8 @@ function detectSourceLang(text, target){
 }
 function translateText(text, target){
   return new Promise(function(resolve){
-    var clean=String(text||'').replace(/\s+/g,' ').trim();
+    var clean=String(text||'').replace(/[♪♫♬\[\]]/g,' ').replace(/\s+/g,' ').trim();
+    if(!clean || !/[A-Za-z\u00C0-\u024F\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(clean)){ transCache[target+'|'+String(text||'')]=''; resolve(''); return; }
     if(!clean){ resolve(''); return; }
     var key=target+'|'+clean;
     if(transCache[key]!==undefined){ resolve(transCache[key]); return; }
@@ -785,6 +791,16 @@ function setSubsNow(html){
   var el=$('subsNow');
   if(typeof html==='string' && html.indexOf('<')===-1) el.textContent=html;
   else el.innerHTML=html;
+  // Espejo sobre el video: texto plano visible sin bajar
+  try{
+    var ov=$('subsOverlay'), ot=$('subsOverlayTxt');
+    var plain=(el.textContent||'').replace(/\s+/g,' ').trim();
+    if(ov && ot){
+      if(plain && $('subsChk') && $('subsChk').checked && !/Buscando subtítulos|Sin subtítulos|No pude leer|Este video no trae|Subtítulos desactivados|Sin pista/.test(plain)){
+        ot.textContent=plain; ov.style.display='block';
+      } else { ov.style.display='none'; }
+    }
+  }catch(e){}
 }
 function timedtextUrls(videoId){
   // La API de subtítulos de YouTube exige a veces un parámetro de firma que
@@ -943,7 +959,7 @@ function loadCaptions(videoId){
   // 2) Piped directo desde la pagina (incluye ASR).
   // 3) timedtext publico.
   var srcLang = 'en';
-  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+srcLang+'&track=auto')
+  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+srcLang+'&track=auto', {signal:(function(){ try{ var c=new AbortController(); setTimeout(function(){try{c.abort();}catch(e){}},12000); return c.signal; }catch(e){ return undefined; } })()})
     .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
     .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); })
     .catch(function(){ return pipedCaptions(videoId, wantLang); })
@@ -959,7 +975,9 @@ function loadCaptions(videoId){
     }
     $('subsHint').textContent='Subtítulos cargados ('+captions.length+' líneas) en su idioma original. Se están traduciendo solos a «'+$('langSel').value+'»; toca una línea para verla grande.';
     renderSubsList();
-    translateVisibleWindow(0);
+    var _t0 = (usingIframeFallback && startedAt) ? Math.max(0,(Date.now()-startedAt)/1000) : 0;
+    translateVisibleWindow(_t0);
+    tickCaptions(_t0);
   }).catch(function(){
     if(captionState.videoId!==videoId) return;
     captionState.loading=false;
@@ -1010,6 +1028,7 @@ function tickCaptions(t){
     lastCaptionIdx=idx;
     var c=captions[idx];
     var txt = (c.trans!=null)? c.trans : c.text;
+    var _pending = (c.trans==null);
     var html='<div>'+esc(txt)+'</div>';
     if($('subsOrigChk').checked && c.trans!=null && c.trans!==c.text) html+='<span class="from">'+esc(c.text)+'</span>';
     setSubsNow(html);
