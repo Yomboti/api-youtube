@@ -785,6 +785,74 @@ function parseTimedText(xml){
   }catch(e){}
   return out;
 }
+
+function parseCaptionAny(text){
+  var t=String(text||'').trim(); if(!t) return [];
+  if(t.charAt(0)==='{'){
+    try{
+      var d=JSON.parse(t), out=[];
+      (d.events||[]).forEach(function(ev){
+        if(!ev.segs) return;
+        var txt=ev.segs.map(function(x){return x.utf8||'';}).join('').replace(/\s+/g,' ').trim();
+        if(!txt||txt==='�') return;
+        var st=(ev.tStartMs||0)/1000, du=(ev.dDurationMs||0)/1000;
+        out.push({start:st,end:st+(du||2),text:txt,trans:null});
+      });
+      if(out.length) return out;
+    }catch(e){}
+  }
+  var tt=[];
+  var re=/<p[^>]*\bbegin="([^"]+)"[^>]*\bend="([^"]+)"[^>]*>([\s\S]*?)<\/p>/g, m;
+  function pt(x){
+    var mm=String(x).match(/^(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/)||String(x).match(/^(\d+)(?:\.(\d+))?$/);
+    if(!mm) return 0;
+    if(mm.length===5 && mm[4]!==undefined && /^\d+$/.test(String(x).split(':')[0]||'') && String(x).indexOf(':')>=0){
+      return (+mm[1]||0)*3600+(+mm[2]||0)*60+(+mm[3]||0)+((+mm[4]||0)/Math.pow(10,String(mm[4]).length));
+    }
+    var n=parseFloat(x); return isNaN(n)?0:n;
+  }
+  while((m=re.exec(t))!==null){
+    var st=pt(m[1]), en=pt(m[2]);
+    var txt=m[3].replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,'')
+      .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
+      .replace(/&#(\d+);/g,function(_,n){return String.fromCharCode(+n);})
+      .replace(/\s+/g,' ').trim();
+    if(txt && en>st) tt.push({start:st,end:en,text:txt,trans:null});
+  }
+  if(tt.length) return tt;
+  return parseTimedText(t);
+}
+function pipedCaptions(videoId, wantLang){
+  var bases=['https://api.piped.private.coffee','https://pipedapi.kavin.rocks'];
+  function attemptStreams(i){
+    if(i>=bases.length) return Promise.reject(new Error('sin streams'));
+    var base=bases[i];
+    return fetch(base+'/streams/'+videoId,{headers:{'Accept':'application/json'}})
+      .then(function(r){ if(!r.ok) throw new Error('streams '+r.status); return r.json(); })
+      .then(function(d){
+        var subs=(d && d.subtitles)||[];
+        if(!subs.length) return attemptStreams(i+1);
+        var want=String(wantLang||'es').toLowerCase();
+        function pick(pred){ for(var k=0;k<subs.length;k++) if(pred(subs[k])) return subs[k]; return null; }
+        var track = pick(function(x){return (x.code||'').toLowerCase()===want;})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf(want.split('-')[0])===0;})
+          || pick(function(x){return (x.code||'').toLowerCase()==='es';})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf('es')===0;})
+          || pick(function(x){return (x.code||'').toLowerCase()==='en';})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf('en')===0;})
+          || subs[0];
+        if(!track || !track.url) return attemptStreams(i+1);
+        return fetch(track.url).then(function(r){ if(!r.ok) throw new Error('track '+r.status); return r.text(); })
+          .then(function(txt){
+            var lines=parseCaptionAny(txt);
+            if(lines.length) return lines;
+            return attemptStreams(i+1);
+          });
+      }).catch(function(){ return attemptStreams(i+1); });
+  }
+  return attemptStreams(0);
+}
+
 function fetchFirstOk(urls){
   function next(i){
     if(i>=urls.length) return Promise.reject(new Error('sin subtítulos'));
@@ -830,16 +898,21 @@ function loadCaptions(videoId){
     return tryJson3(urls[i]).catch(function(){ return attemptJson(i+1); });
   }
   var wantLang = ($('langSel') && $('langSel').value) || 'es';
-  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+encodeURIComponent(wantLang)+'&track=auto')
-    .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
-    .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); })
+  // Via principal: pista externa firmada via Piped (incluye voz automatica ASR).
+  // Si eso no entrega texto, respaldo con la API propia y luego timedtext publico.
+  var apiList = pipedCaptions(videoId, wantLang)
+    .catch(function(){
+      return fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+encodeURIComponent(wantLang)+'&track=auto')
+        .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
+        .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); });
+    })
     .catch(function(){ return attemptJson(0); });
   apiList.then(function(list){
     if(captionState.videoId!==videoId) return;
     captions=list;
     captionState.loading=false;
     if(!captions.length){
-      setSubsNow('Este video no trae subtítulos disponibles para leer aquí. En YouTube sí puedes activar los subtítulos con el botón <b>CC</b> dentro del reproductor.');
+      setSubsNow('Este video no trae subtítulo externo legible (el texto que se ve va <b>quemado en la imagen</b>). Sin pista de YouTube no hay texto que traducir aquí. En videos con CC / voz automática sí aparecerá traducido.');
       $('subsHint').textContent='Sin pista legible para esta página. Usa el botón CC del reproductor oficial (arriba) para subtítulos de YouTube.';
       return;
     }
