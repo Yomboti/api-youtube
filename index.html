@@ -303,14 +303,35 @@ function watchUrl(item){
 function embedUrl(item, nativeCaptions){
   return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy='+(nativeCaptions?'1':'0')+'&cc_lang_pref=en&hl=es&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
 }
+var pendingPlayerLoad = null;
 function activateNativeCaptionsFallback(videoId){
   if(!currentItem || currentItem.id!==videoId) return;
-  var frame=$('frame');
-  // Reabre el mismo video con los subtítulos nativos habilitados; el usuario
-  // puede elegir CC > Traducción automática > Español en el menú de YouTube.
+  var resumeAt=currentItem.start||0, wasPlaying=true;
+  try{
+    if(player && playerReady){
+      var t=player.getCurrentTime && player.getCurrentTime();
+      if(typeof t==='number' && isFinite(t) && t>=0) resumeAt=t;
+      var st=player.getPlayerState && player.getPlayerState();
+      wasPlaying=(st===YT.PlayerState.PLAYING || st===YT.PlayerState.BUFFERING);
+    }
+  }catch(e){}
+  pendingPlayerLoad={videoId:videoId,startSeconds:resumeAt,play:wasPlaying};
+  // Destruye y reconstruye el iframe gestionado por YT.Player. Cambiar src
+  // directamente sobre un iframe ya gestionado puede dejar callbacks obsoletos.
+  try{ if(player && player.destroy) player.destroy(); }catch(e){}
+  player=null; playerReady=false; playerState=-1;
+  var old=$('frame'), frame=document.createElement('iframe');
+  frame.id='frame';
+  frame.title='Reproductor de YouTube';
+  frame.style.display='block';
+  frame.setAttribute('allow','accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen');
+  frame.setAttribute('allowfullscreen','');
+  frame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
   frame.src=embedUrl(currentItem,true);
-  usingIframeFallback=true;
-  playerState=-1;
+  if(old && old.parentNode) old.parentNode.replaceChild(frame,old);
+  else $('playerBox').insertBefore(frame,$('subsOverlay'));
+  usingIframeFallback=false;
+  if(window.YT && YT.Player) initializeYouTubePlayer();
 }
 function thumbFor(id){ return 'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'; }
 function showErr(box,msg){ box.textContent=msg; box.classList.add('show'); }
@@ -741,12 +762,26 @@ document.addEventListener('DOMContentLoaded', function(){
   document.head.appendChild(tag);
 });
 var YT_PLAYING_FALLBACK=1;
-window.onYouTubeIframeAPIReady = function(){
-  // El iframe ya existe en el HTML; lo envolvemos en un YT.Player para leer tiempo y fin.
+function initializeYouTubePlayer(){
+  if(!window.YT || !YT.Player || player) return;
   try{
     player = new YT.Player('frame', {
       events: {
-        'onReady': function(){ playerReady=true; usingIframeFallback=false; if(currentItem && player.loadVideoById){ try{player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0});}catch(e){} } },
+        'onReady': function(){
+          playerReady=true; usingIframeFallback=false;
+          var pending=pendingPlayerLoad;
+          pendingPlayerLoad=null;
+          if(pending && pending.videoId){
+            try{
+              var args={videoId:pending.videoId,startSeconds:pending.startSeconds||0};
+              if(pending.play) player.loadVideoById(args);
+              else player.cueVideoById(args);
+              startedAt=Date.now()-((pending.startSeconds||0)*1000);
+            }catch(e){}
+          } else if(currentItem && player.loadVideoById){
+            try{player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0});}catch(e){}
+          }
+        },
         'onStateChange': function(ev){
           playerState=ev.data;
           usingIframeFallback=false;
@@ -754,11 +789,14 @@ window.onYouTubeIframeAPIReady = function(){
             if($('autoplayChk').checked) goNext(false);
           }
           if(ev.data===YT.PlayerState.PLAYING){ startedAt = Date.now() - ((player.getCurrentTime?player.getCurrentTime():0)*1000); }
-          if(ev.data===YT.PlayerState.PAUSED || ev.data===YT.PlayerState.BUFFERING){ /* el tiempo lo da YT.Player */ }
         }
       }
     });
   }catch(e){ player=null; playerReady=false; }
+}
+window.onYouTubeIframeAPIReady = function(){
+  // Inicializa el reproductor oficial cuando la API de YouTube está disponible.
+  initializeYouTubePlayer();
 };
 
 // ---------- Subtítulos: descarga + traducción con IA (MyMemory) ----------
