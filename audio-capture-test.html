@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101014">
+<title>Prueba de audio para subtítulos IA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;background:#101014;color:#f3f3f3;font:15px system-ui,Arial,sans-serif}
+main{max-width:760px;margin:auto}h1{font-size:22px;margin:4px 0 8px}.muted{color:#aaa;line-height:1.5}
+.player{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;margin:14px 0}
+iframe{width:100%;height:100%;border:0}button{border:0;border-radius:11px;padding:13px 16px;min-height:48px;background:#e11d48;color:white;font-weight:700;font-size:15px}
+button.secondary{background:#303039;color:#fff}button:disabled{opacity:.45}
+.row{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.row button{flex:1}
+.panel{background:#1d1d24;border:1px solid #353540;border-radius:13px;padding:13px;margin:12px 0}
+.status{font-weight:700}.meter{height:14px;border-radius:99px;background:#34343d;overflow:hidden;margin-top:10px}.meter>div{height:100%;width:0;background:#22c55e;transition:width .08s}
+.good{color:#86efac}.warn{color:#fbbf24}.bad{color:#fca5a5}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<h1>Prueba de captura de audio</h1>
+<p class="muted">Esta prueba comprueba si el navegador del teléfono puede capturar el sonido del vídeo de YouTube para generar subtítulos con IA. No graba, no sube ni guarda el audio: solo mide el nivel localmente.</p>
+<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/DYj_h8CP5mw?playsinline=1&rel=0" title="Vídeo de prueba" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+<div class="row"><button id="start">1. Permitir captura de pantalla y audio</button><button id="stop" class="secondary" disabled>Detener prueba</button></div>
+<div class="panel">
+<div id="status" class="status">Aún no se ha iniciado la prueba.</div>
+<div id="details" class="muted">Pulsa el botón y acepta compartir la pantalla. Si el navegador ofrece compartir audio, actívalo.</div>
+<div class="meter"><div id="level"></div></div>
+<p id="meterText" class="muted">Nivel de audio: sin medir</p>
+</div>
+<div class="panel">
+<b>Qué necesitamos comprobar</b>
+<ul class="muted">
+<li>Que aparezca al menos una pista de audio capturada.</li>
+<li>Que la barra se mueva al sonar el vídeo y baje al pausarlo.</li>
+<li>Que el sonido siga reproduciéndose normalmente.</li>
+</ul>
+<p class="muted">Si aparece “0 pistas de audio” o la barra no se mueve, este navegador no está entregando el sonido del vídeo a la página. No descargues ningún modelo todavía.</p>
+</div>
+</main>
+<script>
+let stream=null,ctx=null,raf=0,source=null,analyser=null,data=null;
+const $=id=>document.getElementById(id);
+function stop(){
+  cancelAnimationFrame(raf);
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  if(source){try{source.disconnect()}catch(e){}}
+  if(ctx){ctx.close().catch(()=>{});}
+  stream=null;ctx=null;source=null;analyser=null;data=null;
+  $('stop').disabled=true;$('start').disabled=false;$('level').style.width='0%';
+  $('meterText').textContent='Captura detenida.';
+}
+$('stop').onclick=stop;
+$('start').onclick=async()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
+    $('status').innerHTML='<span class="bad">No compatible</span>';
+    $('details').textContent='Este navegador no ofrece captura de pantalla mediante getDisplayMedia().';
+    return;
+  }
+  $('start').disabled=true;
+  try{
+    stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+    const audio=stream.getAudioTracks();
+    const video=stream.getVideoTracks();
+    $('status').textContent='Captura iniciada: '+audio.length+' pista(s) de audio y '+video.length+' de vídeo.';
+    $('details').textContent=audio.length
+      ? 'Pista: '+(audio[0].label||'audio del sistema')+'. Reproduce el vídeo y observa la barra.'
+      : 'El navegador compartió la pantalla, pero no entregó audio. Esta vía no sirve en este dispositivo.';
+    if(!audio.length){
+      $('status').innerHTML='<span class="warn">Pantalla capturada, audio no disponible</span>';
+      $('stop').disabled=false;return;
+    }
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    source=ctx.createMediaStreamSource(new MediaStream(audio));
+    analyser=ctx.createAnalyser();analyser.fftSize=1024;
+    source.connect(analyser);data=new Uint8Array(analyser.frequencyBinCount);
+    $('stop').disabled=false;
+    const tick=()=>{
+      if(!analyser)return;
+      analyser.getByteTimeDomainData(data);
+      let sum=0;for(let i=0;i<data.length;i++){const v=(data[i]-128)/128;sum+=v*v;}
+      const rms=Math.sqrt(sum/data.length);
+      const pct=Math.min(100,Math.round(rms*450));
+      $('level').style.width=pct+'%';
+      $('meterText').textContent='Nivel de audio: '+pct+'% — '+(pct>2?'señal detectada':'sin señal apreciable');
+      raf=requestAnimationFrame(tick);
+    };tick();
+    stream.getVideoTracks()[0]?.addEventListener('ended',stop);
+  }catch(e){
+    $('start').disabled=false;
+    $('status').innerHTML='<span class="bad">No se pudo iniciar la captura</span>';
+    $('details').textContent=(e&&e.name?e.name+': ':'')+(e&&e.message?e.message:'Permiso cancelado o función no compatible.');
+  }
+};
+</script>
+</body></html>
