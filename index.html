@@ -135,6 +135,7 @@
         <div>Busca un video arriba o pega un enlace.<br>Al reproducirlo podrás ponerlo en <b>pantalla completa</b> ⛶</div>
       </div>
       <iframe id="frame" title="Reproductor de YouTube" style="display:none" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <div id="speedBadge" data-zid="speed-badge" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:1;padding:5px 7px;border-radius:999px;pointer-events:none;display:none;z-index:5">↓ 0 KB/s</div>
     </div>
 
     <div class="now-title" id="nowTitle" data-zid="now-title" style="display:none"></div>
@@ -556,7 +557,7 @@ function stopPlayback(){
   $('nowMeta').textContent='';
   $('progBar').style.width='0%'; $('progHint').textContent='';
   currentItem=null;
-  stopProgressPoll(); stopCaptionPoll();
+  stopProgressPoll(); stopCaptionPoll(); stopSpeedPoll();
   captions=[]; captionState={loading:false,videoId:null,tried:0};
   setSubsNow('Sin subtítulos. Reproduce un video y actívalos arriba.');
   $('subsList').innerHTML='';
@@ -645,12 +646,17 @@ function stopProgressPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=
 function tickProgress(){
   if(!currentItem) return;
   var t=null, d=durHint;
-  if(player && player.getCurrentTime && !usingIframeFallback){
-    try{ t=player.getCurrentTime(); var dd=player.getDuration(); if(dd&&!isNaN(dd)) d=dd; }catch(e){}
+  if(player && player.getCurrentTime){
+    try{
+      var ct=player.getCurrentTime();
+      if(typeof ct==='number' && !isNaN(ct)) t=ct;
+      if(player.getDuration){ var dd=player.getDuration(); if(dd&&!isNaN(dd)) d=dd; }
+      if(t!==null) usingIframeFallback=false;
+    }catch(e){}
   }
   if(t===null || t===undefined || isNaN(t)){
-    t = (Date.now()-startedAt)/1000;
-    if(currentItem.start) t += currentItem.start;
+    // Sin lectura real aún: mostrar 0:00 en vez de un reloj inventado que se adelanta.
+    t = currentItem.start||0;
   }
   if(d && d>0){
     var pct=Math.min(100, Math.max(0, (t/d)*100));
@@ -925,3 +931,30 @@ renderQueue();
 </script>
 </body>
 </html>
+scripción para copiar.'); return; }
+  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!==null? c.trans : c.text); });
+  copyText(lines.join('\n'), 'Transcripción copiada ('+captions.length+' líneas).');
+});
+$('retrySubsBtn').addEventListener('click', function(){
+  if(!currentItem){ showOkTransient('Reproduce primero un video.'); return; }
+  captionState={loading:false,videoId:null,tried:0};
+  loadCaptions(currentItem.id);
+});
+
+// ---------- Enlace directo ?v= ----------
+try{
+  var qs=new URLSearchParams(location.search);
+  var preset=qs.get('v')||qs.get('url')||qs.get('video');
+  if(preset){
+    var f=extractVideo(preset);
+    if(f) playNow({id:f.id,start:f.start,title:'Video '+f.id});
+  }
+  var q0=qs.get('q')||qs.get('search');
+  if(q0){ $('searchInput').value=q0; doSearch(q0,'',false); }
+}catch(e){}
+
+renderQueue();
+</script>
+</body>
+</html>
+l>
