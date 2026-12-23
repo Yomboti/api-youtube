@@ -322,6 +322,46 @@ export default {
     }
 
     try {
+      if (path === '/audio-probe') {
+        const video = q('video');
+        if (!/^[A-Za-z0-9_-]{11}$/.test(video)) return json({ error: 'video inválido' }, 400);
+        const instances = [
+          'https://api.piped.private.coffee','https://pipedapi.ducks.party',
+          'https://pipedapi.kavin.rocks','https://pipedapi.reallyaweso.me',
+          'https://pipedapi.drg.li','https://pipedapi.in.projectsegfau.lt',
+          'https://pipedapi.eu.projectsegfau.lt','https://api.piped.minionflo.net',
+          'https://pipedapi.aeong.one','https://pipedapi.qwik.space',
+        ];
+        const checks = await Promise.all(instances.map(async base => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 7000);
+          try {
+            const response = await fetch(base + '/streams/' + video, {
+              headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+              signal: controller.signal,
+            });
+            if (!response.ok) return { host: new URL(base).host, status: response.status, ok: false };
+            const data = await response.json();
+            const streams = data.audioStreams || [];
+            return {
+              host: new URL(base).host, status: response.status, ok: true,
+              audioStreams: streams.length,
+              formats: streams.slice(0, 8).map(s => ({
+                mimeType: s.mimeType || '', codec: s.codec || '',
+                quality: s.quality || '', bitrate: s.bitrate || 0,
+                audioOnly: !!s.audioOnly, audioTrackType: s.audioTrackType || '',
+                urlHost: (() => { try { return new URL(s.url).host; } catch (_) { return ''; } })(),
+              })),
+            };
+          } catch (error) {
+            return { host: new URL(base).host, ok: false,
+              error: error.name === 'AbortError' ? 'timeout_7s' : String(error.message || error) };
+          } finally { clearTimeout(timer); }
+        }));
+        return json({ video, source: 'cloudflare-worker', checks,
+          usable: checks.some(x => x.ok && x.audioStreams > 0) });
+      }
+
       if (path === '/health') return json({ ok: true, service: 'api-youtube', runtime: 'cloudflare-workers' });
       if (path === '/') return json({ service: 'api-youtube', endpoints: ['/health', '/search?q=&filter=videos', '/captions?video=ID', '/captions?video=ID&lang=en&track=auto', '/translate?text=&from=en&to=es'] });
 
