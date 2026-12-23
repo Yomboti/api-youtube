@@ -300,8 +300,17 @@ function watchUrl(item){
   if(item.start) u += '&t='+item.start+'s';
   return u;
 }
-function embedUrl(item){
-  return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy=0&hl=es&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
+function embedUrl(item, nativeCaptions){
+  return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy='+(nativeCaptions?'1':'0')+'&cc_lang_pref=en&hl=es&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
+}
+function activateNativeCaptionsFallback(videoId){
+  if(!currentItem || currentItem.id!==videoId) return;
+  var frame=$('frame');
+  // Reabre el mismo video con los subtítulos nativos habilitados; el usuario
+  // puede elegir CC > Traducción automática > Español en el menú de YouTube.
+  frame.src=embedUrl(currentItem,true);
+  usingIframeFallback=true;
+  playerState=-1;
 }
 function thumbFor(id){ return 'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'; }
 function showErr(box,msg){ box.textContent=msg; box.classList.add('show'); }
@@ -1044,8 +1053,9 @@ function loadCaptions(videoId){
     captions=list.map(function(c){ return {start:+c.start||0,end:+c.end||(+c.start||0)+2,text:String(c.text||'').replace(/\s+/g,' ').trim(),trans:(c.trans!==undefined?c.trans:null)}; }).filter(function(c){return c.text;});
     captionState.loading=false;
     if(!captions.length){
-      setSubsNow('Este video no trae subtítulo externo legible (el texto que se ve va <b>quemado en la imagen</b>). Sin pista de YouTube no hay texto que traducir aquí. En videos con CC / voz automática sí aparecerá traducido.');
-      $('subsHint').textContent='Sin pista legible para esta página. Usa el botón CC del reproductor oficial (arriba) para subtítulos de YouTube.';
+      activateNativeCaptionsFallback(videoId);
+      setSubsNow('La página no pudo descargar el texto de los subtítulos. Se activaron los subtítulos nativos de YouTube en el reproductor. Abre CC y selecciona «Traducción automática» → «Español».');
+      $('subsHint').textContent='Respaldo nativo activado. La traducción automática se selecciona desde el menú CC de YouTube; no se copia a la ventana de subtítulos de esta página.';
       return;
     }
     $('subsHint').textContent='Subtítulos cargados ('+captions.length+' líneas) en su idioma original. Se están traduciendo solos a «'+$('langSel').value+'»; toca una línea para verla grande.';
@@ -1056,7 +1066,9 @@ function loadCaptions(videoId){
   }).catch(function(){
     if(captionState.videoId!==videoId || thisEpoch!==captionEpoch) return;
     captionState.loading=false;
-    setSubsNow('No pude leer los subtítulos de este video desde la página. En YouTube sí puedes activar los subtítulos con el botón <b>CC</b> dentro del reproductor.');
+    activateNativeCaptionsFallback(videoId);
+    setSubsNow('No pude descargar los subtítulos para la ventana traducida. Se activaron los subtítulos nativos de YouTube. En el reproductor, abre CC → «Traducción automática» → «Español».');
+    $('subsHint').textContent='Respaldo nativo activado. YouTube controla la traducción automática dentro del reproductor; esta página no puede extraer ese texto.';
   });
 }
 function renderSubsList(){
