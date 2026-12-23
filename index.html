@@ -56,10 +56,16 @@
   .chip.on{background:#ff0033;border-color:#ff0033;color:#fff}
   .player-box{background:#000;border-radius:16px;overflow:hidden;border:1px solid #27272a;aspect-ratio:16/9;width:100%;position:relative}
   .player-box iframe{width:100%;height:100%;border:0;display:block}
-  .subs-overlay{position:absolute;left:50%;transform:translateX(-50%);bottom:34px;max-width:92%;text-align:center;pointer-events:none;z-index:6;display:none}
-  .subs-overlay span{background:rgba(0,0,0,.72);color:#fff;font-size:clamp(16px,4.5vw,24px);font-weight:700;line-height:1.35;padding:6px 12px;border-radius:8px;display:inline-block;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-  .subs-overlay .from{display:block;margin-top:4px}
-  .subs-overlay .from span{background:rgba(0,0,0,.55);color:#ddd;font-size:13px;font-weight:400}
+  .subs-overlay{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;max-width:86%;text-align:center;pointer-events:none;z-index:6;display:none}
+  .subs-overlay>span{background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;line-height:1.3;padding:4px 10px;border-radius:7px;display:inline-block;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  #playerBox:fullscreen{width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;background:#000}
+  #playerBox:fullscreen .subs-overlay{bottom:56px;max-width:92%}
+  #playerBox:fullscreen .subs-overlay>span{font-size:24px;padding:8px 16px}
+  #playerBox:-webkit-full-screen{width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;background:#000}
+  #playerBox:-webkit-full-screen .subs-overlay{bottom:56px}
+  #playerBox:-webkit-full-screen .subs-overlay>span{font-size:24px;padding:8px 16px}
+  .subs-overlay .from{display:block;margin-top:3px}
+  .subs-overlay .from span{background:rgba(0,0,0,.5);color:#ddd;font-size:12px;font-weight:400;line-height:1.3;padding:3px 8px}
   .empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#888;text-align:center;padding:20px;font-size:15px}
   .empty .play{font-size:54px;color:#ff0033}
   .now-title{font-size:16px;font-weight:700;margin:12px 0 2px;line-height:1.35}
@@ -636,10 +642,10 @@ $('fsBtn').addEventListener('click', function(){
     if(p && p.catch) p.catch(function(){ /* iOS: sin gesto válido */ });
   }
   if(el){ document.exitFullscreen && document.exitFullscreen(); return; }
-  // Primero el marco del video; si no, la caja (útil en móvil)
-  var frame=$('frame');
-  if(frame && frame.style.display!=='none' && frame.requestFullscreen){ tryFs(frame); }
-  else tryFs(box);
+  // SIEMPRE sobre la caja contenedora: asi el subtitulo traducido (overlay dentro de la caja)
+  // entra en pantalla completa con el video. Si se pide fullscreen solo del iframe,
+  // el overlay se queda fuera y solo se ve el subtitulo nativo de YouTube.
+  tryFs(box);
 });
 
 // ---------- Progreso / avance automático ----------
@@ -797,11 +803,26 @@ function setSubsNow(html){
     var plain=(el.textContent||'').replace(/\s+/g,' ').trim();
     if(ov && ot){
       if(plain && $('subsChk') && $('subsChk').checked && !/Buscando subtítulos|Sin subtítulos|No pude leer|Este video no trae|Subtítulos desactivados|Sin pista/.test(plain)){
-        ot.textContent=plain; ov.style.display='block';
+        ot.textContent=plain; ov.style.display='block'; fitSubsOverlay();
       } else { ov.style.display='none'; }
     }
   }catch(e){}
 }
+function fitSubsOverlay(){
+  try{
+    var box=$('playerBox'), ov=$('subsOverlayTxt');
+    if(!box || !ov) return;
+    var w=box.clientWidth||360;
+    var fs = !!document.fullscreenElement;
+    var fsPx = Math.round(Math.min(34, Math.max(20, w*0.028)));
+    var px = fs ? fsPx : Math.round(Math.min(19, Math.max(13, w*0.041)));
+    ov.style.fontSize = px+'px';
+  }catch(e){}
+}
+window.addEventListener('resize', fitSubsOverlay);
+window.addEventListener('orientationchange', function(){ setTimeout(fitSubsOverlay, 250); });
+document.addEventListener('fullscreenchange', function(){ fitSubsOverlay(); });
+document.addEventListener('webkitfullscreenchange', function(){ fitSubsOverlay(); });
 function timedtextUrls(videoId){
   // La API de subtítulos de YouTube exige a veces un parámetro de firma que
   // varía por video; pedimos primero la lista y luego la pista elegida.
