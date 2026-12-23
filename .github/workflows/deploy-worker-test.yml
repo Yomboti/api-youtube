@@ -24,3 +24,24 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy worker.js --name api-youtube-test --compatibility-date=2026-12-23
+      - name: Smoke test deployed Worker and audio probe
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 https://api-youtube-test.yosbanis91.workers.dev/health | tee /tmp/health.json
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/health.json'))
+          assert d.get('ok') is True, d
+          print('Health endpoint: OK')
+          PY
+          curl --fail --silent --show-error --max-time 45 'https://api-youtube-test.yosbanis91.workers.dev/audio-probe?video=DYj_h8CP5mw' | tee /tmp/audio-probe.json
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/audio-probe.json'))
+          assert d.get('video') == 'DYj_h8CP5mw', d
+          assert len(d.get('checks', [])) == 10, d
+          print('Audio probe: valid response; instances checked:', len(d['checks']))
+          print('Usable audio source:', d.get('usable'))
+          for x in d['checks']:
+              print(x.get('host'), 'HTTP', x.get('status', '-'), 'streams', x.get('audioStreams', 0), 'error', x.get('error', '-'))
+          PY
