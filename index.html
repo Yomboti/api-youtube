@@ -1081,7 +1081,7 @@ function translateVisibleWindow(atSec){
     (function(index){
       var original=captions[index].text;
       translateText(original, target).then(function(tr){
-        if(epoch!==captionEpoch || !currentItem || currentItem.id!==videoId || $('langSel').value!==target) return;
+        if(epoch!==translationEpoch || !currentItem || currentItem.id!==videoId || $('langSel').value!==target) return;
         if(captions[index] && captions[index].text===original){ captions[index].trans=tr; renderSubsList(); }
       });
     })(i);
