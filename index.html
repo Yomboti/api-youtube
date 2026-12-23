@@ -66,12 +66,14 @@
   .tog{display:flex;align-items:center;gap:8px;background:#1c1c21;border:1px solid #333;border-radius:12px;padding:10px 12px;font-size:14px;flex:1;min-width:150px}
   .tog input{width:20px;height:20px;accent-color:#ff0033;flex:0 0 auto}
   .grid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
-  .vcard{background:#1c1c21;border:1px solid #27272a;border-radius:14px;overflow:hidden;display:flex;gap:0;cursor:pointer;width:100%;text-align:left;padding:0}
+  .vcard{background:#1c1c21;border:1px solid #27272a;border-radius:14px;overflow:hidden;display:flex;gap:0;cursor:pointer;width:100%;text-align:left;padding:0;align-items:stretch}
   .vcard:active{transform:scale(.99)}
-  .vcard img.thumb{width:168px;min-height:94px;height:auto;object-fit:cover;background:#000;flex:0 0 auto;display:block}
-  .vmeta{padding:10px 12px;min-width:0;flex:1}
-  .vmeta .t{font-size:15px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;word-break:break-word}
-  .vmeta .m{color:#999;font-size:12px;margin-top:4px;line-height:1.4}
+  .vcard img.thumb{width:132px;height:100%;min-height:96px;object-fit:cover;background:#000;flex:0 0 auto;display:block}
+  .vmeta{padding:10px 10px 8px;min-width:0;flex:1;display:flex;flex-direction:column}
+  .vmeta .t{font-size:15px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+  .vmeta .m{color:#999;font-size:12px;margin-top:5px;line-height:1.5;overflow-wrap:anywhere}
+  .vmeta .m .sep{color:#555}
+  .vactions{display:flex;flex-direction:column;gap:6px;padding:10px 10px 10px 0;flex:0 0 auto;justify-content:flex-start}
   .badge{display:inline-block;background:#27272a;color:#ddd;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;margin-top:6px}
   .badge.live{background:#ff0033;color:#fff}
   .queue-item.active{outline:2px solid #ff0033}
@@ -379,18 +381,17 @@ function renderResults(list, append){
     img.src=it.thumb;
 
     var meta=document.createElement('div'); meta.className='vmeta';
-    var metaHtml = '<div class="t">'+esc(it.title)+'</div><div class="m">'
-      + (it.uploader? esc(it.uploader)+' · ':'')
-      + (it.duration? fmtDur(it.duration)+' · ':'')
-      + (it.views? it.views.toLocaleString('es')+' vistas':'')
-      + (it.uploaded? ' · '+esc(it.uploaded):'')
-      + '</div>';
+    var parts=[];
+    if(it.uploader) parts.push(esc(it.uploader));
+    if(it.views) parts.push(it.views.toLocaleString('es')+' vistas');
+    if(it.uploaded) parts.push(esc(it.uploaded));
+    var metaHtml = '<div class="t">'+esc(it.title)+'</div>'
+      + (parts.length? '<div class="m">'+parts.join(' <span class="sep">·</span> ')+'</div>':'');
     if(it.isLive) metaHtml += '<span class="badge live">EN VIVO</span>';
     else if(it.duration) metaHtml += '<span class="badge">'+fmtDur(it.duration)+'</span>';
     meta.innerHTML = metaHtml;
 
-    var actions=document.createElement('div');
-    actions.style.cssText='display:flex;flex-direction:column;gap:6px;padding:10px 10px 10px 0;flex:0 0 auto';
+    var actions=document.createElement('div'); actions.className='vactions';
     var playBtn=document.createElement('button'); playBtn.type='button'; playBtn.className='primary small'; playBtn.textContent='▶ Ver';
     var addBtn=document.createElement('button'); addBtn.type='button'; addBtn.className='ghost small'; addBtn.textContent='+ Cola';
     playBtn.addEventListener('click', function(ev){ ev.stopPropagation(); playNow(it); });
@@ -500,8 +501,7 @@ function renderQueue(){
     var img=document.createElement('img'); img.className='thumb'; img.loading='lazy'; img.alt=''; img.src=it.thumb||thumbFor(it.id);
     var meta=document.createElement('div'); meta.className='vmeta';
     meta.innerHTML='<div class="t">'+(idx+1)+'. '+esc(it.title)+'</div><div class="m">'+esc(it.uploader||'')+(it.duration?' · '+fmtDur(it.duration):'')+'</div>';
-    var actions=document.createElement('div');
-    actions.style.cssText='display:flex;flex-direction:column;gap:6px;padding:10px 10px 10px 0;flex:0 0 auto';
+    var actions=document.createElement('div'); actions.className='vactions';
     var playBtn=document.createElement('button'); playBtn.type='button'; playBtn.className='primary small'; playBtn.textContent='▶';
     var delBtn=document.createElement('button'); delBtn.type='button'; delBtn.className='ghost small'; delBtn.textContent='✕';
     playBtn.addEventListener('click', function(ev){ ev.stopPropagation(); playAtIndex(idx); });
@@ -726,12 +726,23 @@ function translateText(text, target){
     var src = 'auto';
     // Si el texto ya está claramente en el idioma destino, no lo muevas.
     if(target==='es' && detectSourceLang(clean, target)==='es' && /[áéíóúñ¿¡]/.test(clean)){ transCache[key]=clean; resolve(clean); return; }
-    var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(src)+'&to='+encodeURIComponent(target);
-    fetch(url).then(function(r){ return r.json(); }).then(function(d){
-      var out = (d && d.translation) ? d.translation : clean;
-      if(out && /QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|ice_age|quota/i.test(out)) out=clean;
+    // Motor principal: Google Translate directo desde la pagina (sin clave).
+    // Si el servidor no responde, respaldo con la API propia (Cloudflare).
+    var gUrl='https://translate.googleapis.com/translate_a/single?client=gtx&sl='+encodeURIComponent(src)+'&tl='+encodeURIComponent(target)+'&dt=t&q='+encodeURIComponent(clean);
+    fetch(gUrl).then(function(r){ if(!r.ok) throw new Error('google '+r.status); return r.json(); }).then(function(d){
+      var out='';
+      if(d && d[0]){ for(var i=0;i<d[0].length;i++){ if(d[0][i] && d[0][i][0]) out+=d[0][i][0]; } }
+      out=(out||'').replace(/\s+/g,' ').trim();
+      if(!out) throw new Error('vacio');
       transCache[key]=out; resolve(out);
-    }).catch(function(){ resolve(clean); });
+    }).catch(function(){
+      var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(src)+'&to='+encodeURIComponent(target);
+      fetch(url).then(function(r){ return r.json(); }).then(function(d){
+        var out = (d && d.translation) ? d.translation : clean;
+        if(out && /QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|ice_age|quota/i.test(out)) out=clean;
+        transCache[key]=out; resolve(out);
+      }).catch(function(){ resolve(clean); });
+    });
   });
 }
 function setSubsNow(html){
