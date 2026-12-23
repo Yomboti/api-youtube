@@ -1,0 +1,1219 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reproductor avanzado de YouTube</title>
+<meta name="description" content="Busca videos, reprodúcelos en pantalla completa, avanza solo a la siguiente con la cola y sigue los subtítulos traducidos con IA.">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Reproductor avanzado de YouTube">
+<meta property="og:description" content="Busca, reproduce en pantalla completa, avanza solo con la cola y mira subtítulos traducidos.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="https://yomboti.github.io/api-youtube/manifest.webmanifest">
+<meta name="theme-color" content="#0f0f12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="YouTube+">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#0f0f12;color:#f1f1f1;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  body{padding:14px 14px 90px}
+  .wrap{max-width:980px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;padding:4px 0 12px}
+  .logo{width:42px;height:42px;border-radius:11px;background:#ff0033;display:flex;align-items:center;justify-content:center;font-size:22px;flex:0 0 auto}
+  h1{font-size:20px;margin:0;line-height:1.2}
+  .sub{color:#aaa;font-size:14px;margin-top:2px}
+  h2{font-size:17px;margin:22px 0 8px}
+  .hint{color:#888;font-size:13px;margin-top:6px;line-height:1.45}
+  .err{display:none;background:#3a0d16;border:1px solid #7f1d2d;color:#fecdd3;padding:10px 12px;border-radius:10px;margin-top:10px;font-size:14px}
+  .err.show{display:block}
+  .ok{display:none;background:#0f2e1a;border:1px solid #166534;color:#bbf7d0;padding:10px 12px;border-radius:10px;margin-top:10px;font-size:14px}
+  .ok.show{display:block}
+  button,a.btn{min-height:48px;padding:11px 15px;border-radius:12px;border:0;font-size:15px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;touch-action:manipulation;color:#fff;background:#27272a}
+  button:active,a.btn:active{transform:scale(.98)}
+  .primary{background:#ff0033}
+  .ghost{background:transparent;color:#ccc;border:1px solid #3a3a41 !important}
+  .small{min-height:44px;font-size:14px;padding:8px 12px}
+  input[type=text],input[type=search],select,textarea{width:100%;background:#1c1c21;border:1px solid #333;color:#fff;border-radius:12px;padding:13px 14px;font-size:16px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:#ff0033}
+  label.lbl{display:block;font-size:14px;color:#ccc;margin:14px 0 6px;font-weight:600}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row > *{flex:1}
+  .searchbar{display:flex;gap:8px}
+  .searchbar input{flex:1}
+  .suggest{list-style:none;margin:6px 0 0;padding:0;display:none;background:#1c1c21;border:1px solid #333;border-radius:12px;overflow:hidden}
+  .suggest.show{display:block}
+  .suggest li{padding:12px 14px;font-size:15px;cursor:pointer;border-bottom:1px solid #27272a}
+  .suggest li:last-child{border-bottom:0}
+  .suggest li:active{background:#27272a}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .chip{border:1px solid #3a3a41;background:#1c1c21;color:#ddd;border-radius:999px;padding:9px 14px;min-height:44px;font-size:14px;font-weight:600;cursor:pointer}
+  .chip.on{background:#ff0033;border-color:#ff0033;color:#fff}
+  .player-box{background:#000;border-radius:16px;overflow:hidden;border:1px solid #27272a;aspect-ratio:16/9;width:100%;position:relative}
+  .player-box iframe{width:100%;height:100%;border:0;display:block}
+  .subs-overlay{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;max-width:86%;text-align:center;pointer-events:none;z-index:6;display:none}
+  .subs-overlay>span{background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;line-height:1.3;padding:4px 10px;border-radius:7px;display:inline-block;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  #playerBox:fullscreen{width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;background:#000}
+  #playerBox:fullscreen .subs-overlay{bottom:56px;max-width:92%}
+  #playerBox:fullscreen .subs-overlay>span{font-size:24px;padding:8px 16px}
+  #playerBox:-webkit-full-screen{width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;background:#000}
+  #playerBox:-webkit-full-screen .subs-overlay{bottom:56px}
+  #playerBox:-webkit-full-screen .subs-overlay>span{font-size:24px;padding:8px 16px}
+  .subs-overlay .from{display:block;margin-top:3px}
+  .subs-overlay .from span{background:rgba(0,0,0,.5);color:#ddd;font-size:12px;font-weight:400;line-height:1.3;padding:3px 8px}
+  .empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#888;text-align:center;padding:20px;font-size:15px}
+  .empty .play{font-size:54px;color:#ff0033}
+  .now-title{font-size:16px;font-weight:700;margin:12px 0 2px;line-height:1.35}
+  .now-meta{color:#888;font-size:13px}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .controls button,.controls a{flex:1}
+  .toggles{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .tog{display:flex;align-items:center;gap:8px;background:#1c1c21;border:1px solid #333;border-radius:12px;padding:10px 12px;font-size:14px;flex:1;min-width:150px}
+  .tog input{width:20px;height:20px;accent-color:#ff0033;flex:0 0 auto}
+  .grid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
+  .vcard{background:#1c1c21;border:1px solid #27272a;border-radius:14px;overflow:hidden;display:flex;gap:0;cursor:pointer;width:100%;text-align:left;padding:0;align-items:stretch}
+  .vcard:active{transform:scale(.99)}
+  .vcard img.thumb{width:132px;height:100%;min-height:96px;object-fit:cover;background:#000;flex:0 0 auto;display:block}
+  .vmeta{padding:10px 10px 8px;min-width:0;flex:1;display:flex;flex-direction:column}
+  .vmeta .t{font-size:15px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+  .vmeta .m{color:#999;font-size:12px;margin-top:5px;line-height:1.5;overflow-wrap:anywhere}
+  .vmeta .m .sep{color:#555}
+  .vactions{display:flex;flex-direction:column;gap:6px;padding:10px 10px 10px 0;flex:0 0 auto;justify-content:flex-start}
+  .badge{display:inline-block;background:#27272a;color:#ddd;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;margin-top:6px}
+  .badge.live{background:#ff0033;color:#fff}
+  .queue-item.active{outline:2px solid #ff0033}
+  .subs-box{background:#000;border:1px solid #27272a;border-radius:14px;padding:14px;margin-top:10px}
+  .subs-now{font-size:21px;line-height:1.45;font-weight:700;min-height:58px;color:#fff}
+  .subs-now .from{display:block;font-size:13px;color:#999;font-weight:400;margin-top:6px}
+  .subs-line{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid #1f1f24}
+  .subs-line .tm{color:#ff6b81;font-size:12px;font-weight:700;flex:0 0 52px;padding-top:2px}
+  .subs-line .tx{flex:1;font-size:15px;line-height:1.45}
+  .subs-line .tx small{display:block;color:#888;font-size:12px;margin-top:2px}
+  .progress{height:6px;background:#27272a;border-radius:99px;overflow:hidden;margin-top:10px}
+  .progress > div{height:100%;background:#ff0033;width:0%}
+  .spin{display:inline-block;width:16px;height:16px;border:2px solid #555;border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  footer{color:#666;font-size:12px;margin-top:26px;line-height:1.5;text-align:center}
+  @media(min-width:760px){
+    .grid{grid-template-columns:1fr 1fr}
+    h1{font-size:24px}
+    body{padding:22px 22px 90px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" data-zid="app">
+  <header data-zid="header">
+    <div class="logo">▶</div>
+    <div>
+      <h1 data-zid="title">Reproductor avanzado de YouTube</h1>
+      <div class="sub">Busca · pantalla completa · cola automática · subtítulos traducidos</div>
+    </div>
+  </header>
+
+  <section data-zid="search-section">
+    <h2 style="margin-top:4px">Buscar videos</h2>
+    <form id="searchForm" class="searchbar" data-zid="search-form">
+      <input type="search" id="searchInput" data-zid="search-input" placeholder="¿Qué quieres ver? Ej.: música cubana, noticias, tutorial…" autocomplete="off">
+      <button class="primary" type="submit" data-zid="search-button" style="flex:0 0 auto">Buscar</button>
+    </form>
+    <ul class="suggest" id="suggestBox" data-zid="suggest"></ul>
+    <div class="filters" id="filterRow" data-zid="filters">
+      <button type="button" class="chip on" data-filter="">Videos</button>
+      <button type="button" class="chip" data-filter="playlists">Listas</button>
+      <button type="button" class="chip" data-filter="channels">Canales</button>
+      <button type="button" class="chip" data-filter="music">🎵 Música</button>
+      <button type="button" class="chip" data-sort="views">🔥 Más vistos</button>
+      <button type="button" class="chip" data-sort="upload_date">🆕 Recientes</button>
+    </div>
+    <div class="hint" id="searchHint">Si pegas un enlace de YouTube en el buscador, lo reproduce directo.</div>
+    <div class="err" id="searchErr" role="alert"></div>
+    <div id="resultsMeta" class="hint"></div>
+    <div class="grid" id="results" data-zid="results"></div>
+    <div class="row" style="margin-top:10px;display:none" id="moreRow">
+      <button type="button" class="ghost" id="moreBtn">Ver más resultados</button>
+    </div>
+  </section>
+
+  <section data-zid="player-section" style="margin-top:8px">
+    <div class="player-box" data-zid="player" id="playerBox">
+      <div class="empty" id="empty">
+        <div class="play">▶</div>
+        <div>Busca un video arriba o pega un enlace.<br>Al reproducirlo podrás ponerlo en <b>pantalla completa</b> ⛶</div>
+      </div>
+      <iframe id="frame" title="Reproductor de YouTube" style="display:none" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <div id="subsOverlay" class="subs-overlay" data-zid="subs-overlay"><span id="subsOverlayTxt"></span></div>
+      <div id="speedBadge" data-zid="speed-badge" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:1;padding:5px 7px;border-radius:999px;pointer-events:none;display:none;z-index:5">↓ 0 KB/s</div>
+    </div>
+
+    <div class="now-title" id="nowTitle" data-zid="now-title" style="display:none"></div>
+    <div class="now-meta" id="nowMeta" data-zid="now-meta"></div>
+
+    <div class="controls" data-zid="controls">
+      <button class="primary" type="button" id="fsBtn">⛶ Pantalla completa</button>
+      <button type="button" id="prevBtn">⏮ Anterior</button>
+      <button type="button" id="nextBtn">⏭ Siguiente</button>
+      <button type="button" id="stopBtn">⏹ Detener</button>
+    </div>
+    <div class="controls">
+      <a class="btn ghost" id="openYt" href="https://www.youtube.com" target="_blank" rel="noopener">Abrir en YouTube ↗</a>
+      <button class="ghost" type="button" id="copyLinkBtn">Copiar enlace</button>
+    </div>
+    <div class="progress" data-zid="progress"><div id="progBar"></div></div>
+    <div class="hint" id="progHint"></div>
+
+    <div class="toggles" data-zid="toggles">
+      <label class="tog"><input type="checkbox" id="autoplayChk" checked> Avanzar solo al terminar</label>
+      <label class="tog"><input type="checkbox" id="loopChk"> Repetir la cola</label>
+      <label class="tog"><input type="checkbox" id="subsChk" checked> Subtítulos traducidos</label>
+      <label class="tog"><input type="checkbox" id="subsOrigChk"> Mostrar también el original</label>
+    </div>
+    <div class="err" id="playerErr" role="alert"></div>
+  </section>
+
+  <section data-zid="subs-section">
+    <h2>Subtítulos traducidos <span style="color:#888;font-size:13px;font-weight:400">(IA)</span></h2>
+    <label class="lbl" for="langSel">Traducir a</label>
+    <select id="langSel" data-zid="lang-select">
+      <option value="es" selected>Español (automático)</option>
+      <option value="en">English</option>
+      <option value="pt">Português</option>
+      <option value="fr">Français</option>
+      <option value="it">Italiano</option>
+      <option value="de">Deutsch</option>
+    </select>
+    <div class="subs-box" data-zid="subs-box">
+      <div class="subs-now" id="subsNow">Sin subtítulos todavía. Reproduce un video con voz o música con letra y activa arriba «Subtítulos traducidos».</div>
+      <div id="subsList"></div>
+    </div>
+    <div class="hint" id="subsHint">Los subtítulos usan los del propio video cuando YouTube los entrega. Si vienen en otro idioma, la página los traduce automáticamente al idioma elegido. Si el video trae voz automática (ASR) en inglés u otro idioma, se traduce solo al idioma elegido.</div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="ghost small" id="copySubsBtn">Copiar transcripción traducida</button>
+      <button type="button" class="ghost small" id="retrySubsBtn">Reintentar subtítulos</button>
+    </div>
+  </section>
+
+  <section data-zid="queue-section">
+    <h2>Cola de reproducción <span id="qCount" style="color:#888;font-size:14px"></span></h2>
+    <form id="addForm" data-zid="add-form">
+      <label class="lbl" for="urlInput">Agregar por enlace (uno o varios, una línea cada uno)</label>
+      <textarea id="urlInput" data-zid="url-input" rows="2" placeholder="https://www.youtube.com/watch?v=…"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" type="submit">Agregar y reproducir</button>
+        <button type="button" class="ghost" id="pasteBtn">Pegar</button>
+      </div>
+    </form>
+    <div class="hint">En cada resultado de búsqueda hay <b>+ Cola</b> para guardar sin interrumpir lo que suena, y <b>▶</b> para reproducir ya.</div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="ghost small" id="shuffleBtn">🔀 Mezclar cola</button>
+      <button type="button" class="ghost small" id="copyQueueBtn">Copiar lista</button>
+      <button type="button" class="ghost small" id="clearQueueBtn">Vaciar cola</button>
+    </div>
+    <div class="grid" id="queueList" data-zid="queue-list" style="margin-top:10px"></div>
+    <div class="hint" id="queueEmpty">La cola está vacía. Busca arriba y toca <b>+ Cola</b> en los videos que quieras guardar.</div>
+  </section>
+
+  <noscript>
+    <p style="background:#1c1c21;border:1px solid #333;padding:12px;border-radius:10px;margin-top:14px">Activa JavaScript o abre esta página en un navegador para buscar y reproducir videos. También puedes abrir <a href="https://www.youtube.com" style="color:#ff6b81">YouTube</a> directamente.</p>
+  </noscript>
+
+  <footer data-zid="footer">Reproductor no oficial. Busca con una API pública de YouTube y reproduce con el reproductor integrado de YouTube.<br>La cola y los subtítulos viven solo mientras la página está abierta; no se guarda nada en el servidor.</footer>
+</div>
+
+<script>
+// ---------- APIs públicas sin clave ----------
+var PIPED_INSTANCES = [
+  'https://api-youtube.yosbanis91.workers.dev',
+  'https://api.piped.private.coffee',
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.reallyaweso.me',
+  'https://pipedapi.drg.li'
+];
+var pipedBase = PIPED_INSTANCES[0];
+var lastNextPage = null;
+var lastSearchQuery = '', lastSearchFilter = '', lastSearchSort = '';
+
+// ---------- Estado ----------
+var queue = [];            // {id,title,uploader,thumb,start}
+var currentIndex = -1;
+var currentItem = null;
+var player = null;         // YT.Player real si carga la API oficial
+var usingIframeFallback = false;
+var pollTimer = null;
+var startedAt = 0;
+var durHint = 0;
+var captions = [];         // {start,end,text,trans}
+var captionTimer = null;
+var captionState = {loading:false, videoId:null, tried:0};
+var transCache = {};       // texto -> traducción
+
+// ---------- Utilidades ----------
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function fmtDur(sec){
+  if(!sec && sec!==0) return '';
+  sec = Math.round(sec);
+  var h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+  var mm = h>0 ? String(m).padStart(2,'0') : String(m);
+  return (h>0? h+':' : '') + mm + ':' + String(s).padStart(2,'0');
+}
+function fmtClock(sec){
+  if(sec==null || isNaN(sec)) return '0:00';
+  return fmtDur(sec);
+}
+function parseStart(raw){
+  if(!raw) return 0;
+  raw = String(raw).trim();
+  if(/^\d+$/.test(raw)) return parseInt(raw,10);
+  var m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if(m) return (parseInt(m[1]||'0',10)*3600)+(parseInt(m[2]||'0',10)*60)+parseInt(m[3]||'0',10);
+  var m2 = raw.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if(m2){
+    if(m2[3]!==undefined) return parseInt(m2[1],10)*3600+parseInt(m2[2],10)*60+parseInt(m2[3],10);
+    return parseInt(m2[1],10)*60+parseInt(m2[2],10);
+  }
+  return 0;
+}
+function extractVideo(text){
+  text = String(text||'').trim();
+  if(!text) return null;
+  if(/^[A-Za-z0-9_-]{11}$/.test(text)) return {id:text, start:0};
+  var id = null;
+  var pats = [
+    /(?:youtube\.com\/(?:watch|embed|shorts|live|v)\/|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})/,
+    /[?&](?:v|vi|video_id)=([A-Za-z0-9_-]{11})/
+  ];
+  for(var i=0;i<pats.length;i++){ var m=text.match(pats[i]); if(m){id=m[1];break;} }
+  if(!id) return null;
+  var start = 0;
+  var tm = text.match(/[?&#](?:t|start)=([^&]+)/);
+  if(tm) start = parseStart(decodeURIComponent(tm[1]));
+  return {id:id, start:start||0};
+}
+function watchUrl(item){
+  var u = 'https://www.youtube.com/watch?v='+item.id;
+  if(item.start) u += '&t='+item.start+'s';
+  return u;
+}
+function embedUrl(item, nativeCaptions){
+  return 'https://www.youtube-nocookie.com/embed/'+item.id+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&cc_load_policy='+(nativeCaptions?'1':'0')+'&cc_lang_pref=en&hl=es&origin='+encodeURIComponent(location.origin)+'&widget_referrer='+encodeURIComponent(location.href)+(item.start?('&start='+item.start):'');
+}
+var pendingPlayerLoad = null;
+function activateNativeCaptionsFallback(videoId){
+  if(!currentItem || currentItem.id!==videoId) return;
+  var resumeAt=currentItem.start||0, wasPlaying=true;
+  try{
+    if(player && playerReady){
+      var t=player.getCurrentTime && player.getCurrentTime();
+      if(typeof t==='number' && isFinite(t) && t>=0) resumeAt=t;
+      var st=player.getPlayerState && player.getPlayerState();
+      wasPlaying=(st===YT.PlayerState.PLAYING || st===YT.PlayerState.BUFFERING);
+    }
+  }catch(e){}
+  pendingPlayerLoad={videoId:videoId,startSeconds:resumeAt,play:wasPlaying};
+  // Destruye y reconstruye el iframe gestionado por YT.Player. Cambiar src
+  // directamente sobre un iframe ya gestionado puede dejar callbacks obsoletos.
+  try{ if(player && player.destroy) player.destroy(); }catch(e){}
+  player=null; playerReady=false; playerState=-1;
+  var old=$('frame'), frame=document.createElement('iframe');
+  frame.id='frame';
+  frame.title='Reproductor de YouTube';
+  frame.style.display='block';
+  frame.setAttribute('allow','accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen');
+  frame.setAttribute('allowfullscreen','');
+  frame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+  frame.src=embedUrl(currentItem,true);
+  if(old && old.parentNode) old.parentNode.replaceChild(frame,old);
+  else $('playerBox').insertBefore(frame,$('subsOverlay'));
+  usingIframeFallback=false;
+  if(window.YT && YT.Player) initializeYouTubePlayer();
+}
+function thumbFor(id){ return 'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'; }
+function showErr(box,msg){ box.textContent=msg; box.classList.add('show'); }
+function hideErr(box){ box.classList.remove('show'); }
+function copyText(text, okMsg, errBox){
+  function fallback(){
+    var ta=document.createElement('textarea'); ta.value=text;
+    ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(ta);
+    if(okMsg){ var b=$('okTemp'); }
+    showOkTransient(okMsg);
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){ showOkTransient(okMsg); }).catch(fallback);
+  } else fallback();
+}
+var okTimer=null;
+function showOkTransient(msg){
+  var b = $('playerErr');
+  // reutilizamos la caja de avisos con estilo propio vía texto temporal
+  b.textContent = msg||'Copiado.';
+  b.style.background='#0f2e1a'; b.style.borderColor='#166534'; b.style.color='#bbf7d0';
+  b.classList.add('show');
+  clearTimeout(okTimer);
+  okTimer = setTimeout(function(){ b.classList.remove('show'); b.style.background=''; b.style.borderColor=''; b.style.color=''; }, 2600);
+}
+
+// ---------- Búsqueda (Piped, sin clave) ----------
+function pipedFetch(path){
+  function attempt(i){
+    if(i>=PIPED_INSTANCES.length) return Promise.reject(new Error('La API de búsqueda no responde ahora. Intenta de nuevo en un momento.'));
+    var base = PIPED_INSTANCES[i];
+    return fetch(base+path, {headers:{'Accept':'application/json'}}).then(function(r){
+      if(!r.ok) throw new Error('bad '+r.status);
+      pipedBase = base;
+      return r.json();
+    }).catch(function(){ return attempt(i+1); });
+  }
+  return attempt(0);
+}
+function buildSearchPath(q, filter, nextpage){
+  var p = '/search?q='+encodeURIComponent(q);
+  p += '&filter='+encodeURIComponent(filter||'videos');
+  if(nextpage) p += '&nextpage='+encodeURIComponent(nextpage);
+  return p;
+}
+function normalizeItems(items){
+  var out=[];
+  (items||[]).forEach(function(it){
+    if(!it) return;
+    var kind=(it.type==='playlist'||it.type==='channel')?it.type:'video';
+    if(kind!=='video'){
+      var external=it.url||'';
+      var id=it.id||it.playlistId||it.channelId||external;
+      if(!id) return;
+      out.push({type:kind,id:id,title:it.title||it.name||id,uploader:it.uploaderName||it.uploader||'',
+        thumb:it.thumbnail||'',duration:0,views:it.views||0,uploaded:it.uploadedDate||it.uploaded||'',
+        externalUrl:external|| (kind==='playlist'?'https://www.youtube.com/playlist?list='+encodeURIComponent(id):'https://www.youtube.com/channel/'+encodeURIComponent(id))});
+      return;
+    }
+    var url = it.url||'';
+    var m = url.match(/[?&]v=([A-Za-z0-9_-]{11})/) || url.match(/\/watch\?v=([A-Za-z0-9_-]{11})/);
+    var id = m? m[1] : null;
+    if(!id && it.videoId) id = it.videoId;
+    if(!id && it.id && /^[A-Za-z0-9_-]{11}$/.test(it.id)) id = it.id;
+    if(!id) return;
+    // miniatura directa de YouTube (robusta) en vez de la de Piped
+    out.push({
+      type:'video',
+      id:id,
+      title: it.title||id,
+      uploader: it.uploaderName||it.uploader||'',
+      thumb: it.thumbnail||thumbFor(id),
+      duration: it.duration||0,
+      views: it.views||0,
+      uploaded: it.uploadedDate||it.uploaded||'',
+      isLive: it.isShort? false : /live/i.test(it.uploadedDate||'') && !it.duration
+    });
+  });
+  return out;
+}
+function sortItems(items, mode){
+  if(mode==='views') items.sort(function(a,b){ return (b.views||0)-(a.views||0); });
+  if(mode==='upload_date') items.sort(function(a,b){
+    function dateValue(x){
+      var raw=String(x||'');
+      var parsed=Date.parse(raw);
+      if(!isNaN(parsed)) return parsed;
+      var m=raw.match(/(\d+)\s*(second|minute|hour|day|week|month|year)/i);
+      if(m){ var unit=m[2].toLowerCase(), n=+m[1]; var ms={second:1000,minute:60000,hour:3600000,day:86400000,week:604800000,month:2592000000,year:31536000000}; return Date.now()-n*(ms[unit]||0); }
+      if(/just now|today|ahora|hoy/i.test(raw)) return Date.now();
+      return 0;
+    }
+    return dateValue(b.uploaded)-dateValue(a.uploaded);
+  });
+  return items;
+}
+function renderResults(list, append){
+  var box = $('results');
+  if(!append) box.innerHTML='';
+  list.forEach(function(it){
+    var card = document.createElement('div');
+    card.className='vcard'; card.setAttribute('data-zid','result');
+
+    var img=document.createElement('img'); img.className='thumb'; img.loading='lazy'; img.alt='';
+    if(it.thumb) img.src=it.thumb; else img.style.display='none';
+
+    var meta=document.createElement('div'); meta.className='vmeta';
+    var parts=[];
+    if(it.uploader) parts.push(esc(it.uploader));
+    if(it.views) parts.push(it.views.toLocaleString('es')+' vistas');
+    if(it.uploaded) parts.push(esc(it.uploaded));
+    var metaHtml = '<div class="t">'+esc(it.title)+'</div>'
+      + (parts.length? '<div class="m">'+parts.join(' <span class="sep">·</span> ')+'</div>':'');
+    if(it.isLive) metaHtml += '<span class="badge live">EN VIVO</span>';
+    else if(it.duration) metaHtml += '<span class="badge">'+fmtDur(it.duration)+'</span>';
+    meta.innerHTML = metaHtml;
+
+    var actions=document.createElement('div'); actions.className='vactions';
+    if(it.type==='video'){
+      var playBtn=document.createElement('button'); playBtn.type='button'; playBtn.className='primary small'; playBtn.textContent='▶ Ver';
+      var addBtn=document.createElement('button'); addBtn.type='button'; addBtn.className='ghost small'; addBtn.textContent='+ Cola';
+      playBtn.addEventListener('click', function(ev){ ev.stopPropagation(); playNow(it); });
+      addBtn.addEventListener('click', function(ev){ ev.stopPropagation(); addToQueue(it,false); showOkTransient('«'+it.title.slice(0,40)+'» agregado a la cola.'); });
+      actions.appendChild(playBtn); actions.appendChild(addBtn);
+    } else {
+      var openBtn=document.createElement('button'); openBtn.type='button'; openBtn.className='primary small'; openBtn.textContent=it.type==='playlist'?'Abrir lista':'Abrir canal';
+      openBtn.addEventListener('click',function(ev){ev.stopPropagation(); if(it.externalUrl) window.open(it.externalUrl,'_blank','noopener');});
+      actions.appendChild(openBtn);
+    }
+
+    card.appendChild(img); card.appendChild(meta); card.appendChild(actions);
+    card.addEventListener('click', function(){ if(it.type==='video') playNow(it); else if(it.externalUrl) window.open(it.externalUrl,'_blank','noopener'); });
+    box.appendChild(card);
+  });
+}
+function doSearch(q, filter, append){
+  var requestId=++searchEpoch;
+  lastSearchQuery=q; lastSearchFilter=filter||'';
+  hideErr($('searchErr'));
+  $('resultsMeta').innerHTML = '<span class="spin"></span> Buscando «'+esc(q)+'»…';
+  var path = buildSearchPath(q, filter, (!append? '' : lastNextPage));
+  if(!append) lastNextPage=null;
+  return pipedFetch(path).then(function(data){
+    if(requestId!==searchEpoch) return;
+    var items = sortItems(normalizeItems(data.items), lastSearchSort);
+    lastNextPage = data.nextpage||null;
+    if(!items.length && !append){
+      $('resultsMeta').textContent = 'Sin resultados para «'+q+'». Prueba con otras palabras.';
+      $('results').innerHTML='';
+    } else {
+      $('resultsMeta').textContent = items.length + (append? ' más resultados' : ' resultados') + ' para «'+q+'»';
+      renderResults(items, append);
+    }
+    $('moreRow').style.display = lastNextPage? 'flex':'none';
+  }).catch(function(e){
+    if(requestId!==searchEpoch) return;
+    $('resultsMeta').textContent='';
+    showErr($('searchErr'), e.message||'No pude buscar ahora. Revisa tu conexión e inténtalo de nuevo.');
+    $('moreRow').style.display='none';
+  });
+}
+$('searchForm').addEventListener('submit', function(e){
+  e.preventDefault();
+  var q = $('searchInput').value.trim();
+  if(!q) return;
+  var direct = extractVideo(q);
+  if(direct){ playNow({id:direct.id, title:'Video '+direct.id, start:direct.start}); return; }
+  doSearch(q, lastSearchFilter, false);
+});
+$('moreBtn').addEventListener('click', function(){
+  if(lastNextPage) doSearch(lastSearchQuery, lastSearchFilter, true);
+});
+document.querySelectorAll('#filterRow .chip').forEach(function(chip){
+  chip.addEventListener('click', function(){
+    var f = chip.getAttribute('data-filter');
+    var s = chip.getAttribute('data-sort');
+    document.querySelectorAll('#filterRow .chip').forEach(function(c){ c.classList.remove('on'); });
+    chip.classList.add('on');
+    if(s!==null){
+      lastSearchSort = s;
+      var q = (lastSearchQuery||$('searchInput').value||'').trim();
+      if(q) doSearch(q, lastSearchFilter, false);
+      return;
+    }
+    lastSearchFilter = f||'';
+    lastSearchSort = '';
+    var q2 = (lastSearchQuery||$('searchInput').value||'').trim();
+    if(q2) doSearch(q2, lastSearchFilter, false);
+  });
+});
+// Sugerencias
+var suggestTimer=null;
+$('searchInput').addEventListener('input', function(){
+  var q = this.value.trim();
+  var box = $('suggestBox');
+  clearTimeout(suggestTimer);
+  if(q.length<2){ box.classList.remove('show'); box.innerHTML=''; return; }
+  suggestTimer = setTimeout(function(){
+    fetch('https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q='+encodeURIComponent(q))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var arr = (d && d[1]) || [];
+        box.innerHTML='';
+        arr.slice(0,6).forEach(function(s){
+          var li=document.createElement('li'); li.textContent=s;
+          li.addEventListener('click', function(){ $('searchInput').value=s; box.classList.remove('show'); doSearch(s, lastSearchFilter, false); });
+          box.appendChild(li);
+        });
+        if(arr.length) box.classList.add('show'); else box.classList.remove('show');
+      }).catch(function(){ box.classList.remove('show'); });
+  }, 220);
+});
+$('searchInput').addEventListener('blur', function(){ setTimeout(function(){ $('suggestBox').classList.remove('show'); }, 180); });
+
+// ---------- Cola ----------
+function findInQueue(id){ for(var i=0;i<queue.length;i++) if(queue[i].id===id) return i; return -1; }
+function addToQueue(item, playAfter){
+  var it = {id:item.id, title:item.title||('Video '+item.id), uploader:item.uploader||'', thumb:item.thumb||thumbFor(item.id), start:item.start||0, duration:item.duration||0};
+  var idx = findInQueue(it.id);
+  if(idx>=0){ if(playAfter) playAtIndex(idx); return idx; }
+  queue.push(it);
+  renderQueue();
+  if(playAfter) playAtIndex(queue.length-1);
+  return queue.length-1;
+}
+function renderQueue(){
+  var box=$('queueList'); box.innerHTML='';
+  $('qCount').textContent = queue.length? '('+queue.length+')':'';
+  $('queueEmpty').style.display = queue.length? 'none':'block';
+  queue.forEach(function(it, idx){
+    var card=document.createElement('div');
+    card.className='vcard queue-item'+(idx===currentIndex?' active':'');
+    card.setAttribute('data-zid','queue-item');
+    var img=document.createElement('img'); img.className='thumb'; img.loading='lazy'; img.alt=''; img.src=it.thumb||thumbFor(it.id);
+    var meta=document.createElement('div'); meta.className='vmeta';
+    meta.innerHTML='<div class="t">'+(idx+1)+'. '+esc(it.title)+'</div><div class="m">'+esc(it.uploader||'')+(it.duration?' · '+fmtDur(it.duration):'')+'</div>';
+    var actions=document.createElement('div'); actions.className='vactions';
+    var playBtn=document.createElement('button'); playBtn.type='button'; playBtn.className='primary small'; playBtn.textContent='▶';
+    var delBtn=document.createElement('button'); delBtn.type='button'; delBtn.className='ghost small'; delBtn.textContent='✕';
+    playBtn.addEventListener('click', function(ev){ ev.stopPropagation(); playAtIndex(idx); });
+    delBtn.addEventListener('click', function(ev){ ev.stopPropagation(); removeFromQueue(idx); });
+    actions.appendChild(playBtn); actions.appendChild(delBtn);
+    card.appendChild(img); card.appendChild(meta); card.appendChild(actions);
+    card.addEventListener('click', function(){ playAtIndex(idx); });
+    box.appendChild(card);
+  });
+}
+function removeFromQueue(idx){
+  var wasCurrent = (idx===currentIndex);
+  queue.splice(idx,1);
+  if(wasCurrent){ stopPlayback(); currentIndex=-1; }
+  else if(idx<currentIndex) currentIndex--;
+  renderQueue();
+}
+function playNow(item){
+  var idx = addToQueue(item, false);
+  currentIndex = idx;
+  playAtIndex(idx);
+}
+function playAtIndex(idx){
+  if(idx<0||idx>=queue.length) return;
+  captionEpoch++; translationEpoch++;
+  currentIndex = idx;
+  currentItem = queue[idx];
+  hideErr($('playerErr'));
+  $('empty').style.display='none';
+  var frame=$('frame');
+  frame.style.display='block';
+  if(player && playerReady && typeof player.loadVideoById==='function'){
+    try{ player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0}); }
+    catch(e){ frame.src = embedUrl(currentItem); }
+  } else {
+    frame.src = embedUrl(currentItem);
+  }
+  $('openYt').href = watchUrl(currentItem);
+  $('nowTitle').style.display='block';
+  $('nowTitle').textContent = currentItem.title;
+  $('nowMeta').textContent = (currentItem.uploader? currentItem.uploader+' · ':'') + watchUrl(currentItem);
+  startedAt = Date.now();
+  durHint = currentItem.duration||0;
+  $('progBar').style.width='0%';
+  $('progHint').textContent='';
+  usingIframeFallback = !(player && playerReady);
+  startProgressPoll();
+  renderQueue();
+  if($('subsChk').checked) loadCaptions(currentItem.id);
+  else setSubsNow('Subtítulos desactivados. Activa «Subtítulos traducidos» para verlos.');
+  try{ $('playerBox').scrollIntoView({behavior:'smooth', block:'center'}); }catch(e){}
+}
+function stopPlayback(){
+  var frame=$('frame');
+  try{ if(player && playerReady && player.stopVideo) player.stopVideo(); else frame.removeAttribute('src'); }catch(e){}
+  frame.style.display='none';
+  $('empty').style.display='flex';
+  $('nowTitle').style.display='none';
+  $('nowMeta').textContent='';
+  $('progBar').style.width='0%'; $('progHint').textContent='';
+  currentItem=null;
+  stopProgressPoll(); stopCaptionPoll(); stopSpeedPoll();
+  captionEpoch++; translationEpoch++;
+  captions=[]; captionState={loading:false,videoId:null,tried:0};
+  setSubsNow('Sin subtítulos. Reproduce un video y actívalos arriba.');
+  $('subsList').innerHTML='';
+}
+function nextIndex(){
+  if(!queue.length) return -1;
+  if(currentIndex<0) return 0;
+  if(currentIndex+1<queue.length) return currentIndex+1;
+  if($('loopChk').checked) return 0;
+  return -1;
+}
+function goNext(manual){
+  var n = nextIndex();
+  if(n>=0) playAtIndex(n);
+  else if(!manual) showOkTransient('La cola terminó. Agrega más videos arriba.');
+}
+$('nextBtn').addEventListener('click', function(){ goNext(true); });
+$('prevBtn').addEventListener('click', function(){
+  if(currentIndex>0) playAtIndex(currentIndex-1);
+  else if(player && player.seekTo) { try{ player.seekTo(0,true);}catch(e){} }
+});
+$('stopBtn').addEventListener('click', function(){ stopPlayback(); currentIndex=-1; renderQueue(); });
+$('clearQueueBtn').addEventListener('click', function(){ queue=[]; currentIndex=-1; stopPlayback(); renderQueue(); showOkTransient('Cola vacía.'); });
+$('copyQueueBtn').addEventListener('click', function(){
+  if(!queue.length){ showOkTransient('La cola está vacía.'); return; }
+  copyText(queue.map(watchUrl).join('\n'), 'Lista copiada ('+queue.length+' enlaces).');
+});
+$('shuffleBtn').addEventListener('click', function(){
+  if(queue.length<2){ showOkTransient('Agrega al menos 2 videos para mezclar.'); return; }
+  var cur = currentItem;
+  for(var i=queue.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=queue[i]; queue[i]=queue[j]; queue[j]=t; }
+  currentIndex = cur? findInQueue(cur.id):-1;
+  renderQueue(); showOkTransient('Cola mezclada.');
+});
+$('copyLinkBtn').addEventListener('click', function(){
+  if(!currentItem){ showOkTransient('No hay video sonando.'); return; }
+  copyText(watchUrl(currentItem), 'Enlace copiado.');
+});
+$('addForm').addEventListener('submit', function(e){
+  e.preventDefault();
+  var text=$('urlInput').value;
+  var lines=text.split(/[\n\r]+/).map(function(s){return s.trim();}).filter(Boolean);
+  if(!lines.length){ showErr($('playerErr'),'Pega primero un enlace de YouTube.'); return; }
+  var first=null, invalid=[];
+  lines.forEach(function(line){
+    var f=extractVideo(line);
+    if(!f){ var toks=line.split(/\s+/); for(var i=0;i<toks.length&&!f;i++) f=extractVideo(toks[i]); }
+    if(!f){ invalid.push(line); return; }
+    var idx=addToQueue({id:f.id,start:f.start,title:'Video '+f.id}, false);
+    if(!first) first=queue[idx];
+  });
+  renderQueue();
+  if(invalid.length) showErr($('playerErr'),'No reconocí: '+invalid.slice(0,2).join(' · '));
+  if(first){ playAtIndex(findInQueue(first.id)); $('urlInput').value=''; }
+});
+$('pasteBtn').addEventListener('click', function(){
+  if(navigator.clipboard && navigator.clipboard.readText){
+    navigator.clipboard.readText().then(function(t){
+      if(t){ $('urlInput').value=( $('urlInput').value? $('urlInput').value.replace(/\s+$/,'')+'\n':'')+t; }
+    }).catch(function(){ $('urlInput').focus(); });
+  } else $('urlInput').focus();
+});
+
+// Pantalla completa (sobre el reproductor para que tape toda la zona)
+$('fsBtn').addEventListener('click', function(){
+  var box=$('playerBox');
+  var el = document.fullscreenElement;
+  function tryFs(node){
+    if(!node) return;
+    var p = node.requestFullscreen && node.requestFullscreen();
+    if(p && p.catch) p.catch(function(){ /* iOS: sin gesto válido */ });
+  }
+  if(el){ document.exitFullscreen && document.exitFullscreen(); return; }
+  // SIEMPRE sobre la caja contenedora: asi el subtitulo traducido (overlay dentro de la caja)
+  // entra en pantalla completa con el video. Si se pide fullscreen solo del iframe,
+  // el overlay se queda fuera y solo se ve el subtitulo nativo de YouTube.
+  tryFs(box);
+});
+
+// ---------- Progreso / avance automático ----------
+function startProgressPoll(){
+  stopProgressPoll();
+  pollTimer = setInterval(tickProgress, 700);
+}
+function stopProgressPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
+function tickProgress(){
+  if(!currentItem) return;
+  var t=null, d=durHint;
+  if(player && player.getCurrentTime){
+    try{
+      var ct=player.getCurrentTime();
+      if(playerState===YT.PlayerState.BUFFERING) ct=currentItem.start||0;
+      if(typeof ct==='number' && !isNaN(ct)) t=ct;
+      if(player.getDuration){ var dd=player.getDuration(); if(dd&&!isNaN(dd)) d=dd; }
+      if(t!==null) usingIframeFallback=false;
+    }catch(e){}
+  }
+  if((t===null || t===undefined || isNaN(t)) && usingIframeFallback){
+    // No inventar progreso mientras el iframe está cargando o pausado.
+    // El reloj estimado solo avanza después de confirmar PLAYING.
+    if(playerState===YT_PLAYING_FALLBACK){ t = (Date.now()-startedAt)/1000 + (currentItem.start||0); }
+    else t = currentItem.start||0;
+  }
+  if(t===null || t===undefined || isNaN(t)){
+    t = currentItem.start||0;
+  }
+  if(d && d>0){
+    var pct=Math.min(100, Math.max(0, (t/d)*100));
+    $('progBar').style.width=pct+'%';
+    $('progHint').textContent = fmtClock(t)+' / '+fmtClock(d)+'  ·  '+(100-pct>0.5? 'faltan '+fmtClock(d-t):'terminando…');
+    if(usingIframeFallback && t>=d-1 && $('autoplayChk').checked){
+      // El respaldo no avanza automáticamente: sin estado oficial no se puede
+      // afirmar que el video terminó (podría estar pausado o cargando).
+    }
+  } else {
+    $('progHint').textContent = 'Reproduciendo… ' + fmtClock(t) + (usingIframeFallback? '  (la duración se confirma al cargar el reproductor)':'');
+  }
+  tickCaptions(t);
+}
+
+// ---------- API oficial de YouTube (para avance exacto y subtítulos por tiempo) ----------
+document.addEventListener('DOMContentLoaded', function(){
+  var tag=document.createElement('script');
+  tag.src='https://www.youtube.com/iframe_api';
+  document.head.appendChild(tag);
+});
+var YT_PLAYING_FALLBACK=1;
+function initializeYouTubePlayer(){
+  if(!window.YT || !YT.Player || player) return;
+  try{
+    player = new YT.Player('frame', {
+      events: {
+        'onReady': function(){
+          playerReady=true; usingIframeFallback=false;
+          var pending=pendingPlayerLoad;
+          pendingPlayerLoad=null;
+          if(pending && pending.videoId){
+            try{
+              var args={videoId:pending.videoId,startSeconds:pending.startSeconds||0};
+              if(pending.play) player.loadVideoById(args);
+              else player.cueVideoById(args);
+              startedAt=Date.now()-((pending.startSeconds||0)*1000);
+            }catch(e){}
+          } else if(currentItem && player.loadVideoById){
+            try{player.loadVideoById({videoId:currentItem.id,startSeconds:currentItem.start||0});}catch(e){}
+          }
+        },
+        'onStateChange': function(ev){
+          playerState=ev.data;
+          usingIframeFallback=false;
+          if(ev.data===YT.PlayerState.ENDED){
+            if($('autoplayChk').checked) goNext(false);
+          }
+          if(ev.data===YT.PlayerState.PLAYING){ startedAt = Date.now() - ((player.getCurrentTime?player.getCurrentTime():0)*1000); }
+        }
+      }
+    });
+  }catch(e){ player=null; playerReady=false; }
+}
+window.onYouTubeIframeAPIReady = function(){
+  // Inicializa el reproductor oficial cuando la API de YouTube está disponible.
+  initializeYouTubePlayer();
+};
+
+// ---------- Subtítulos: descarga + traducción con IA (MyMemory) ----------
+function langPairFor(target){
+  // Origen: auto → lo resolvemos por texto con langpair 'autodetect' no existe;
+  // MyMemory acepta pares fijos. Heurística simple por idioma del primer texto:
+  return target; // se usa abajo por línea
+}
+function detectSourceLang(text, target){
+  // Heurística ligera: busca caracteres/palabras típicas. Por defecto 'en'.
+  var t=' '+String(text||'').toLowerCase()+' ';
+  if(/[\u3040-\u30ff]/.test(text)) return 'ja';
+  if(/[\uac00-\ud7af]/.test(text)) return 'ko';
+  if(/[\u4e00-\u9fff]/.test(text)) return 'zh-CN';
+  if(/\b(de|der|die|das|und|ist|ich|nicht|ein|eine)\b/.test(t)) return 'de';
+  if(/\b(le|la|les|des|est|je|tu|vous|avec|pour|dans)\b/.test(t)) return 'fr';
+  if(/\b(il|lo|gli|che|di|e|non|sono|con|per)\b/.test(t) && !/\b(de|en|que)\b/.test(t)) return 'it';
+  if(/\b(o|a|os|as|de|e|não|que|em|um|uma)\b/.test(t) && /[ãõáéíóúç]/.test(text)) return 'pt';
+  if(/\b(el|la|los|las|de|que|en|es|un|una|y|con|por|para)\b/.test(t)) return 'es';
+  return 'en';
+}
+function translateText(text, target){
+  return new Promise(function(resolve){
+    var clean=String(text||'').replace(/[♪♫♬\[\]]/g,' ').replace(/\s+/g,' ').trim();
+    if(!clean || !/[A-Za-z\u00C0-\u024F\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(clean)){ transCache[target+'|'+String(text||'')]=''; resolve(''); return; }
+    if(!clean){ resolve(''); return; }
+    var key=target+'|'+clean;
+    if(transCache[key]!==undefined){ resolve(transCache[key]); return; }
+    var srcDetected = detectSourceLang(clean, target);
+    // Si ya está claramente en el idioma destino, no lo muevas.
+    if(target==='es' && srcDetected==='es' && /[áéíóúñ¿¡]/.test(clean)){ transCache[key]=clean; resolve(clean); return; }
+    if(clean===clean.toUpperCase() && !/[A-Z]{2,}/.test(clean)){ /* símbolos */ }
+    function isBad(out){
+      return !out || !String(out).trim() || /QUERY LENGTH LIMIT|INVALID|NO QUERY SPECIFIED|ice_age|quota|AUTO.*INVALID/i.test(out);
+    }
+    function finish(out){
+      out=String(out||'').replace(/\s+/g,' ').trim();
+      transCache[key]=out; resolve(out);
+    }
+    // 1) MyMemory directo (CORS *, funciona desde el navegador y acepta par fijo)
+    function viaMyMemory(){
+      var pair=(srcDetected&&srcDetected!=='auto'?srcDetected:'en')+'|'+target;
+      // Si el detectado es ja por CJK, myMemory usa ja; si es en por defecto, en.
+      var url='https://api.mymemory.translated.net/get?q='+encodeURIComponent(clean)+'&langpair='+encodeURIComponent(pair);
+      return fetch(url).then(function(r){ if(!r.ok) throw new Error('mm '+r.status); return r.json(); }).then(function(d){
+        var out=(d && d.responseData && d.responseData.translatedText)? String(d.responseData.translatedText):'';
+        if(isBad(out)) throw new Error('mm vacio/invalido');
+        if(out===clean && srcDetected!==target) throw new Error('mm sin traducir');
+        return out;
+      });
+    }
+    // 2) Google directo (CORS *, sl=auto)
+    function viaGoogle(){
+      var gUrl='https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='+encodeURIComponent(target)+'&dt=t&q='+encodeURIComponent(clean);
+      return fetch(gUrl).then(function(r){ if(!r.ok) throw new Error('google '+r.status); return r.json(); }).then(function(d){
+        var out='';
+        if(d && d[0]){ for(var i=0;i<d[0].length;i++){ if(d[0][i] && d[0][i][0]) out+=d[0][i][0]; } }
+        out=(out||'').replace(/\s+/g,' ').trim();
+        if(!out) throw new Error('google vacio');
+        if(out===clean && srcDetected!==target) throw new Error('google sin traducir');
+        return out;
+      });
+    }
+    // 3) API propia (Cloudflare) como respaldo, pasando el idioma detectado (no auto)
+    function viaApi(){
+      var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(srcDetected||'en')+'&to='+encodeURIComponent(target);
+      return fetch(url).then(function(r){ return r.json(); }).then(function(d){
+        var out=(d && d.translation)? String(d.translation):'';
+        if(isBad(out)) throw new Error('api invalida');
+        if(out===clean && srcDetected!==target) throw new Error('api sin traducir');
+        return out;
+      });
+    }
+    viaMyMemory().then(finish).catch(function(e1){
+      return viaGoogle().then(finish).catch(function(e2){
+        return viaApi().then(finish).catch(function(e3){
+          // Último recurso: mostrar original, pero dejar constancia en consola
+          try{ console.warn('[subs] sin traducción', clean, e1&&e1.message, e2&&e2.message, e3&&e3.message); }catch(_){}
+          finish(clean);
+        });
+      });
+    });
+  });
+}
+function setSubsNow(html){
+  var el=$('subsNow');
+  if(typeof html==='string' && html.indexOf('<')===-1) el.textContent=html;
+  else el.innerHTML=html;
+  // Espejo sobre el video: texto plano visible sin bajar
+  try{
+    var ov=$('subsOverlay'), ot=$('subsOverlayTxt');
+    var plain=(el.textContent||'').replace(/\s+/g,' ').trim();
+    if(ov && ot){
+      if(plain && $('subsChk') && $('subsChk').checked && !/Buscando subtítulos|Sin subtítulos|No pude leer|Este video no trae|Subtítulos desactivados|Sin pista/.test(plain)){
+        ot.textContent=plain; ov.style.display='block'; fitSubsOverlay();
+      } else { ov.style.display='none'; }
+    }
+  }catch(e){}
+}
+function fitSubsOverlay(){
+  try{
+    var box=$('playerBox'), ov=$('subsOverlayTxt');
+    if(!box || !ov) return;
+    var w=box.clientWidth||360;
+    var fs = !!document.fullscreenElement;
+    var fsPx = Math.round(Math.min(34, Math.max(20, w*0.028)));
+    var px = fs ? fsPx : Math.round(Math.min(19, Math.max(13, w*0.041)));
+    ov.style.fontSize = px+'px';
+  }catch(e){}
+}
+window.addEventListener('resize', fitSubsOverlay);
+window.addEventListener('orientationchange', function(){ setTimeout(fitSubsOverlay, 250); });
+document.addEventListener('fullscreenchange', function(){ fitSubsOverlay(); });
+document.addEventListener('webkitfullscreenchange', function(){ fitSubsOverlay(); });
+function timedtextUrls(videoId){
+  // La API de subtítulos de YouTube exige a veces un parámetro de firma que
+  // varía por video; pedimos primero la lista y luego la pista elegida.
+  return [
+    'https://www.youtube.com/api/timedtext?v='+videoId+'&type=list&lang=en',
+    'https://www.youtube.com/api/timedtext?v='+videoId+'&type=list'
+  ];
+}
+function parseTimedText(xml){
+  var out=[];
+  try{
+    var doc=new DOMParser().parseFromString(xml,'text/xml');
+    var ps=doc.getElementsByTagName('p');
+    for(var i=0;i<ps.length;i++){
+      var s=parseFloat(ps[i].getAttribute('t'))/1000;
+      var d=parseFloat(ps[i].getAttribute('d'))/1000;
+      var nodes=ps[i].getElementsByTagName('s');
+      var txt='';
+      if(nodes.length){ for(var j=0;j<nodes.length;j++) txt+=nodes[j].textContent; }
+      else txt=ps[i].textContent||'';
+      txt=txt.replace(/\s+/g,' ').trim();
+      if(txt) out.push({start:s,end:s+(d||2),text:txt,trans:null});
+    }
+    if(!out.length){
+      var evs=doc.getElementsByTagName('text');
+      for(var k=0;k<evs.length;k++){
+        var st=parseFloat(evs[k].getAttribute('start'))||0;
+        var du=parseFloat(evs[k].getAttribute('dur'))||2;
+        var tx=(evs[k].textContent||'').replace(/\s+/g,' ').trim();
+        if(tx) out.push({start:st,end:st+du,text:tx,trans:null});
+      }
+    }
+  }catch(e){}
+  return out;
+}
+
+function parseCaptionAny(text){
+  var t=String(text||'').trim(); if(!t) return [];
+  if(t.charAt(0)==='{'){
+    try{
+      var d=JSON.parse(t), out=[];
+      (d.events||[]).forEach(function(ev){
+        if(!ev.segs) return;
+        var txt=ev.segs.map(function(x){return x.utf8||'';}).join('').replace(/\s+/g,' ').trim();
+        if(!txt||txt==='�') return;
+        var st=(ev.tStartMs||0)/1000, du=(ev.dDurationMs||0)/1000;
+        out.push({start:st,end:st+(du||2),text:txt,trans:null});
+      });
+      if(out.length) return out;
+    }catch(e){}
+  }
+  var tt=[];
+  var re=/<p[^>]*\bbegin="([^"]+)"[^>]*\bend="([^"]+)"[^>]*>([\s\S]*?)<\/p>/g, m;
+  function pt(x){
+    var mm=String(x).match(/^(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/)||String(x).match(/^(\d+)(?:\.(\d+))?$/);
+    if(!mm) return 0;
+    if(mm.length===5 && mm[4]!==undefined && /^\d+$/.test(String(x).split(':')[0]||'') && String(x).indexOf(':')>=0){
+      return (+mm[1]||0)*3600+(+mm[2]||0)*60+(+mm[3]||0)+((+mm[4]||0)/Math.pow(10,String(mm[4]).length));
+    }
+    var n=parseFloat(x); return isNaN(n)?0:n;
+  }
+  while((m=re.exec(t))!==null){
+    var st=pt(m[1]), en=pt(m[2]);
+    var txt=m[3].replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,'')
+      .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
+      .replace(/&#(\d+);/g,function(_,n){return String.fromCharCode(+n);})
+      .replace(/\s+/g,' ').trim();
+    if(txt && en>st) tt.push({start:st,end:en,text:txt,trans:null});
+  }
+  if(tt.length) return tt;
+  // WebVTT: separar la marca de tiempo final del texto de la línea.
+  var vtt=[];
+  t.split(/\n\s*\n+/).forEach(function(block){
+    var mm=block.match(/(\d+):(\d+):(\d+)\.(\d+)\s+-->\s+(\d+):(\d+):(\d+)\.(\d+)/);
+    if(!mm) return;
+    var g=mm.slice(1).map(Number);
+    var st=g[0]*3600+g[1]*60+g[2]+g[3]/1000;
+    var en=g[4]*3600+g[5]*60+g[6]+g[7]/1000;
+    var tx=block.split('-->').slice(1).join('-->');
+    tx=tx.replace(/^\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*/,'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+    if(tx && en>st) vtt.push({start:st,end:en,text:tx,trans:null});
+  });
+  if(vtt.length) return vtt;
+  return parseTimedText(t);
+}
+function pipedCaptions(videoId, wantLang){
+  var bases=['https://api.piped.private.coffee','https://pipedapi.kavin.rocks'];
+  function attemptStreams(i){
+    if(i>=bases.length) return Promise.reject(new Error('sin streams'));
+    var base=bases[i];
+    return fetch(base+'/streams/'+videoId,{headers:{'Accept':'application/json'}})
+      .then(function(r){ if(!r.ok) throw new Error('streams '+r.status); return r.json(); })
+      .then(function(d){
+        var subs=(d && d.subtitles)||[];
+        if(!subs.length) return attemptStreams(i+1);
+        var want=String(wantLang||'es').toLowerCase();
+        function pick(pred){ for(var k=0;k<subs.length;k++) if(pred(subs[k])) return subs[k]; return null; }
+        var track = pick(function(x){return (x.code||'').toLowerCase()===want;})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf(want.split('-')[0])===0;})
+          || pick(function(x){return (x.code||'').toLowerCase()==='es';})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf('es')===0;})
+          || pick(function(x){return (x.code||'').toLowerCase()==='en';})
+          || pick(function(x){return (x.code||'').toLowerCase().indexOf('en')===0;})
+          || subs[0];
+        if(!track || !track.url) return attemptStreams(i+1);
+        return fetch(track.url).then(function(r){ if(!r.ok) throw new Error('track '+r.status); return r.text(); })
+          .then(function(txt){
+            var lines=parseCaptionAny(txt);
+            if(lines.length) return lines;
+            return attemptStreams(i+1);
+          });
+      }).catch(function(){ return attemptStreams(i+1); });
+  }
+  return attemptStreams(0);
+}
+
+function fetchFirstOk(urls){
+  function next(i){
+    if(i>=urls.length) return Promise.reject(new Error('sin subtítulos'));
+    return fetch(urls[i]).then(function(r){ if(!r.ok) throw new Error('no'); return r.text(); })
+      .then(function(txt){
+        var parsed=parseTimedText(txt);
+        if(parsed.length) return parsed;
+        return next(i+1);
+      }).catch(function(){ return next(i+1); });
+  }
+  return next(0);
+}
+function loadCaptions(videoId){
+  if(captionState.videoId===videoId && captions.length) return;
+  var thisEpoch=++captionEpoch;
+  captionState={loading:true, videoId:videoId, tried:(captionState.tried||0)+1};
+  captions=[]; $('subsList').innerHTML='';
+  setSubsNow('<span class="spin"></span> Buscando subtítulos de este video…');
+  var urls=[
+    'https://www.youtube.com/api/timedtext?v='+videoId+'&type=track&lang=en&fmt=json3',
+    'https://www.youtube.com/api/timedtext?v='+videoId+'&type=track&lang=es&fmt=json3',
+    'https://www.youtube.com/api/timedtext?v='+videoId+'&type=track&lang=en'
+  ];
+  function tryJson3(url){
+    return fetch(url).then(function(r){ if(!r.ok) throw new Error('no'); return r.json(); }).then(function(d){
+      var evs=(d&&d.events)||[];
+      var out=[];
+      evs.forEach(function(ev){
+        if(!ev.segs) return;
+        var txt=ev.segs.map(function(s){return s.utf8||'';}).join('').replace(/\s+/g,' ').trim();
+        if(!txt||txt==='�') return;
+        var st=(ev.tStartMs||0)/1000, du=(ev.dDurationMs||0)/1000;
+        out.push({start:st,end:st+(du||2),text:txt,trans:null});
+      });
+      if(out.length) return out;
+      throw new Error('vacío');
+    });
+  }
+  function attemptJson(i){
+    if(i>=2){
+      return Promise.reject(new Error('no se obtuvo una pista JSON3'));
+    }
+    return tryJson3(urls[i]).catch(function(){ return attemptJson(i+1); });
+  }
+  var wantLang = ($('langSel') && $('langSel').value) || 'es';
+  // Nuevo orden probado (2026-12-23):
+  // 1) API propia en Cloudflare: ya devuelve lineas reales con tiempos para videos con pista (control dQw4w9WgXcQ verificado).
+  //    OJO: pedimos lang=en (fuente) y NO lang=es, porque si el Worker elige la pista ya en espanol,
+  //    la pagina no necesita traducir pero tampoco demuestra la traduccion; al pedir 'en' forzamos pista fuente
+  //    y la pagina la traduce al idioma elegido. Si langSel es es, igual pedimos fuente en-> traducimos a es.
+  //    Si el video solo trae espanol, el Worker devuelve esa pista y la traduccion es->es no la toca.
+  // 2) Piped directo desde la pagina (incluye ASR).
+  // 3) timedtext publico.
+  var srcLang = 'en';
+  var apiList = fetch('https://api-youtube.yosbanis91.workers.dev/captions?video='+videoId+'&lang='+srcLang+'&track=auto', {signal:(function(){ try{ var c=new AbortController(); setTimeout(function(){try{c.abort();}catch(e){}},12000); return c.signal; }catch(e){ return undefined; } })()})
+    .then(function(r){ if(!r.ok) throw new Error('sin api'); return r.json(); })
+    .then(function(d){ return (d && d.lines && d.lines.length) ? d.lines : Promise.reject(new Error('sin pista api')); })
+    .catch(function(){ return pipedCaptions(videoId, wantLang); })
+    .catch(function(){ return attemptJson(0); });
+  apiList.then(function(list){
+    if(captionState.videoId!==videoId || thisEpoch!==captionEpoch) return;
+    captions=list.map(function(c){ return {start:+c.start||0,end:+c.end||(+c.start||0)+2,text:String(c.text||'').replace(/\s+/g,' ').trim(),trans:(c.trans!==undefined?c.trans:null)}; }).filter(function(c){return c.text;});
+    captionState.loading=false;
+    if(!captions.length){
+      activateNativeCaptionsFallback(videoId);
+      setSubsNow('La página no pudo descargar el texto de los subtítulos. Se activaron los subtítulos nativos de YouTube en el reproductor. Abre CC y selecciona «Traducción automática» → «Español».');
+      $('subsHint').textContent='Respaldo nativo activado. La traducción automática se selecciona desde el menú CC de YouTube; no se copia a la ventana de subtítulos de esta página.';
+      return;
+    }
+    $('subsHint').textContent='Subtítulos cargados ('+captions.length+' líneas) en su idioma original. Se están traduciendo solos a «'+$('langSel').value+'»; toca una línea para verla grande.';
+    renderSubsList();
+    var _t0 = (usingIframeFallback && startedAt) ? Math.max(0,(Date.now()-startedAt)/1000) : 0;
+    translateVisibleWindow(_t0);
+    tickCaptions(_t0);
+  }).catch(function(){
+    if(captionState.videoId!==videoId || thisEpoch!==captionEpoch) return;
+    captionState.loading=false;
+    activateNativeCaptionsFallback(videoId);
+    setSubsNow('No pude descargar los subtítulos para la ventana traducida. Se activaron los subtítulos nativos de YouTube. En el reproductor, abre CC → «Traducción automática» → «Español».');
+    $('subsHint').textContent='Respaldo nativo activado. YouTube controla la traducción automática dentro del reproductor; esta página no puede extraer ese texto.';
+  });
+}
+function renderSubsList(){
+  var box=$('subsList'); box.innerHTML='';
+  var showOrig=$('subsOrigChk').checked;
+  captions.slice(0,300).forEach(function(c, i){
+    var row=document.createElement('div'); row.className='subs-line'; row.setAttribute('data-zid','subs-line');
+    var tm=document.createElement('div'); tm.className='tm'; tm.textContent=fmtClock(c.start);
+    var tx=document.createElement('div'); tx.className='tx';
+    tx.innerHTML = esc(c.trans!=null? c.trans : c.text) + (showOrig && c.trans!=null && c.trans!==c.text? '<small>'+esc(c.text)+'</small>':'');
+    row.appendChild(tm); row.appendChild(tx);
+    row.style.cursor='pointer';
+    row.addEventListener('click', function(){
+      if(player && player.seekTo){ try{ player.seekTo(c.start,true);}catch(e){} startedAt = Date.now()-(c.start*1000); }
+      setSubsNow('<div>'+esc(c.trans!=null? c.trans : c.text)+'</div>'+(showOrig? '<span class="from">'+esc(c.text)+'</span>':''));
+    });
+    box.appendChild(row);
+  });
+}
+var lastCaptionIdx=-1;
+var captionEpoch=0;
+var translationEpoch=0;
+var searchEpoch=0;
+var playerReady=false;
+var playerState=-1;
+function translateVisibleWindow(atSec){
+  var target=$('langSel').value;
+  var epoch=translationEpoch;
+  var videoId=currentItem && currentItem.id;
+  // traduce por tandas cercanas a la posición actual
+  var pending=[];
+  captions.forEach(function(c,i){
+    if(c.trans==null && Math.abs(c.start-atSec)<240) pending.push(i);
+  });
+  pending.slice(0,14).forEach(function(i){
+    (function(index){
+      var original=captions[index].text;
+      translateText(original, target).then(function(tr){
+        if(epoch!==translationEpoch || !currentItem || currentItem.id!==videoId || $('langSel').value!==target) return;
+        if(captions[index] && captions[index].text===original){ captions[index].trans=tr; renderSubsList(); }
+      });
+    })(i);
+  });
+}
+function tickCaptions(t){
+  if(!captions.length || !$('subsChk').checked) return;
+  var idx=-1;
+  for(var i=0;i<captions.length;i++){ if(t>=captions[i].start && t<=captions[i].end){ idx=i; break; } }
+  // si no hay línea exacta, la anterior vigente
+  if(idx===-1){
+    for(var j=captions.length-1;j>=0;j--){ if(captions[j].start<=t){ idx=j; break; } }
+  }
+  if(idx>=0 && idx!==lastCaptionIdx){
+    lastCaptionIdx=idx;
+    var c=captions[idx];
+    var txt = (c.trans!=null)? c.trans : c.text;
+    var _pending = (c.trans==null);
+    var html='<div>'+esc(txt)+'</div>';
+    if($('subsOrigChk').checked && c.trans!=null && c.trans!==c.text) html+='<span class="from">'+esc(c.text)+'</span>';
+    setSubsNow(html);
+    if(c.trans==null){
+      var trEpoch=translationEpoch, trVideo=currentItem&&currentItem.id, trLang=$('langSel').value;
+      translateText(c.text, trLang).then(function(tr){
+        if(trEpoch!==translationEpoch || !currentItem || currentItem.id!==trVideo || $('langSel').value!==trLang) return;
+        c.trans=tr;
+        if(lastCaptionIdx===idx) setSubsNow('<div>'+esc(tr)+'</div>'+($('subsOrigChk').checked? '<span class="from">'+esc(c.text)+'</span>':''));
+        renderSubsList();
+      });
+    }
+  }
+}
+function stopCaptionPoll(){ lastCaptionIdx=-1; }
+$('subsChk').addEventListener('change', function(){
+  if(this.checked && currentItem) loadCaptions(currentItem.id);
+  else setSubsNow('Subtítulos desactivados.');
+});
+$('subsOrigChk').addEventListener('change', function(){ renderSubsList(); lastCaptionIdx=-1; });
+$('langSel').addEventListener('change', function(){
+  translationEpoch++;
+  captions.forEach(function(c){ c.trans=null; });
+  transCache={};
+  lastCaptionIdx=-1;
+  renderSubsList();
+  if(currentItem){ var pos=0; try{pos=player&&player.getCurrentTime?player.getCurrentTime():0;}catch(e){} translateVisibleWindow(pos); tickCaptions(pos); }
+  showOkTransient('Idioma de traducción cambiado.');
+});
+$('copySubsBtn').addEventListener('click', function(){
+  if(!captions.length){ showOkTransient('Aún no hay transcripción para copiar.'); return; }
+  var lines=captions.map(function(c){ return '['+fmtClock(c.start)+'] '+(c.trans!=null? c.trans : c.text); });
+  copyText(lines.join('\n'), 'Transcripción copiada ('+captions.length+' líneas).');
+});
+$('retrySubsBtn').addEventListener('click', function(){
+  if(!currentItem){ showOkTransient('Reproduce primero un video.'); return; }
+  captionState={loading:false,videoId:null,tried:0};
+  loadCaptions(currentItem.id);
+});
+
+// ---------- Enlace directo ?v= ----------
+try{
+  var qs=new URLSearchParams(location.search);
+  var preset=qs.get('v')||qs.get('url')||qs.get('video');
+  if(preset){
+    var f=extractVideo(preset);
+    if(f) playNow({id:f.id,start:f.start,title:'Video '+f.id});
+  }
+  var q0=qs.get('q')||qs.get('search');
+  if(q0){ $('searchInput').value=q0; doSearch(q0,'',false); }
+}catch(e){}
+
+renderQueue();
+</script>
+</body>
+</html>
