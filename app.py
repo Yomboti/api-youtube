@@ -292,7 +292,9 @@ def parse_caption_text(raw):
             g = [int(x) for x in mm.groups()]
             st = g[0]*3600 + g[1]*60 + g[2] + g[3]/1000.0
             en = g[4]*3600 + g[5]*60 + g[6] + g[7]/1000.0
-            txt = re.sub(r"<[^>]+>", "", b.split("-->")[-1])
+            txt = b.split("-->", 1)[-1]
+            txt = re.sub(r"^\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*", "", txt)
+            txt = re.sub(r"<[^>]+>", "", txt)
             txt = html.unescape(re.sub(r"\s+", " ", txt)).strip()
             if txt:
                 out.append({"start": st, "end": en, "text": txt})
