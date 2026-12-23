@@ -1,0 +1,26 @@
+name: Deploy Cloudflare Test Worker
+
+on:
+  push:
+    branches: ["test/low-latency-audio-capture"]
+    paths:
+      - "worker.js"
+      - ".github/workflows/deploy-worker-test.yml"
+
+jobs:
+  deploy-test:
+    # Reuse the configured Cloudflare credentials, but deploy under a separate Worker name.
+    if: ${{ vars.CLOUDFLARE_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v4
+        with:
+          ref: test/low-latency-audio-capture
+      - name: Deploy isolated test Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy worker.js --name api-youtube-test --compatibility-date=2026-12-23
