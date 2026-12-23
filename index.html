@@ -596,7 +596,7 @@ function playAtIndex(idx){
 }
 function stopPlayback(){
   var frame=$('frame');
-  try{ frame.removeAttribute('src'); }catch(e){}
+  try{ if(player && playerReady && player.stopVideo) player.stopVideo(); else frame.removeAttribute('src'); }catch(e){}
   frame.style.display='none';
   $('empty').style.display='flex';
   $('nowTitle').style.display='none';
@@ -696,6 +696,7 @@ function tickProgress(){
   if(player && player.getCurrentTime){
     try{
       var ct=player.getCurrentTime();
+      if(playerState===YT.PlayerState.BUFFERING) ct=currentItem.start||0;
       if(typeof ct==='number' && !isNaN(ct)) t=ct;
       if(player.getDuration){ var dd=player.getDuration(); if(dd&&!isNaN(dd)) d=dd; }
       if(t!==null) usingIframeFallback=false;
