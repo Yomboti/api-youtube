@@ -723,8 +723,9 @@ function translateText(text, target){
     if(!clean){ resolve(''); return; }
     var key=target+'|'+clean;
     if(transCache[key]!==undefined){ resolve(transCache[key]); return; }
-    var src = detectSourceLang(clean, target);
-    if(src===target){ transCache[key]=clean; resolve(clean); return; }
+    var src = 'auto';
+    // Si el texto ya está claramente en el idioma destino, no lo muevas.
+    if(target==='es' && detectSourceLang(clean, target)==='es' && /[áéíóúñ¿¡]/.test(clean)){ transCache[key]=clean; resolve(clean); return; }
     var url='https://api-youtube.yosbanis91.workers.dev/translate?text='+encodeURIComponent(clean)+'&from='+encodeURIComponent(src)+'&to='+encodeURIComponent(target);
     fetch(url).then(function(r){ return r.json(); }).then(function(d){
       var out = (d && d.translation) ? d.translation : clean;
