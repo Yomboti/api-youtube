@@ -67,10 +67,11 @@ def yt_search_fallback_query(q):
 # ---------------- Búsqueda ----------------
 def search_via_piped(q, filt, nextpage):
     filt = filt or "videos"
+    piped_filter = "music_songs" if filt == "music" else filt
     last_err = None
     for base in PIPED_INSTANCES:
         path = (f"{base}/search?q={urllib.parse.quote(q)}"
-                f"&filter={urllib.parse.quote(filt)}")
+                f"&filter={urllib.parse.quote(piped_filter)}")
         if nextpage:
             path += f"&nextpage={urllib.parse.quote(nextpage)}"
         try:
@@ -167,7 +168,7 @@ def search_via_youtube(q, filt, nextpage):
     return {"items": out, "nextpage": None, "source": "youtube"}
 
 def do_search(q, filt, nextpage):
-    if filt in ("playlists", "channels"):
+    if filt in ("playlists", "channels", "music"):
         return search_via_piped(q, filt, nextpage)
     try:
         return search_via_youtube(q, filt, nextpage)
@@ -363,6 +364,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "service": "api-youtube", "time": int(time.time())})
             if u.path == "/search":
                 q = one("q").strip()
+                if len(q) > 200:
+                    return self._json({"error":"consulta demasiado larga (máximo 200 caracteres)"},413)
                 if not q:
                     return self._json({"error": "falta q"}, 400)
                 return self._json(do_search(q, one("filter", "videos"), one("nextpage")))
@@ -377,6 +380,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(caption_list(video))
             if u.path == "/translate":
                 text = one("text")
+                if len(text) > 5000:
+                    return self._json({"error":"texto demasiado largo (máximo 5000 caracteres)"},413)
                 if not text:
                     return self._json({"error": "falta text"}, 400)
                 tr = translate_one(text, one("from", "en"), one("to", "es"))
@@ -395,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
+        if length > 200000:
+            return self._json({"error":"cuerpo demasiado grande"},413)
         if length > 200000:
             return self._json({"error":"cuerpo demasiado grande"},413)
         raw = self.rfile.read(length) if length else b"{}"
